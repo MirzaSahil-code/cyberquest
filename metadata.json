@@ -1,0 +1,6 @@
+{
+  "name": "CyberQuest – Zero to Master",
+  "description": "From Zero Knowledge to Cybersecurity Mastery: a full-stack cybersecurity academy with 10 curriculum stages, interactive puzzle & CTF arenas, simulated labs, examinations, and an AI tutor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
