@@ -1,0 +1,45 @@
+// In-memory Bearer token store (never written to localStorage/sessionStorage)
+let memoryAuthToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  memoryAuthToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return memoryAuthToken;
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (memoryAuthToken) {
+    headers.set('Authorization', `Bearer ${memoryAuthToken}`);
+  }
+
+  const res = await fetch(path, {
+    ...options,
+    headers,
+  });
+
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      // Prevent an HTML fallback page from being mistaken for a successful API response.
+      throw new Error(
+        `The server returned a non-JSON response for ${path}. The CyberQuest API backend may not be deployed or connected.`,
+      );
+    }
+  }
+
+  if (!res.ok) {
+    const errMsg = typeof data.error === 'string' ? data.error : `Request failed (${res.status})`;
+    throw new Error(errMsg);
+  }
+
+  return data as T;
+}
