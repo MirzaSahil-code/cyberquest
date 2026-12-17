@@ -1,32 +1,36 @@
 
 export async function onRequestGet({ env }) {
-  // Step 1: Check whether the D1 binding exists
-  if (!env?.DB) {
+  // Connect using your actual Cloudflare D1 binding name
+  const db = env?.cyberquest;
+
+  // Step 1: Check D1 binding
+  if (!db) {
     return Response.json({
       ok: false,
       stage: "binding",
-      message: "DB binding is missing in this deployment"
+      message: "D1 binding 'cyberquest' is not available. Check your Cloudflare Pages settings."
     }, { status: 500 });
   }
 
-  // Step 2: Test database queries
+  // Step 2: Test database connection
   try {
-    const tables = await env.DB.prepare(`
+    const tables = await db.prepare(`
       SELECT COUNT(*) AS count
       FROM sqlite_master
       WHERE type = 'table'
         AND name NOT LIKE '_cf_%'
     `).first();
 
-    const users = await env.DB.prepare(
+    const users = await db.prepare(
       "SELECT COUNT(*) AS count FROM users"
     ).first();
 
     return Response.json({
       ok: true,
-      message: "CyberQuest D1 connected!",
-      applicationTables: tables.count,
-      users: users.count
+      message: "CyberQuest D1 connected successfully!",
+      database: "cyberquest",
+      applicationTables: Number(tables?.count ?? 0),
+      users: Number(users?.count ?? 0)
     });
 
   } catch (error) {
