@@ -1,3 +1,4 @@
+
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -41,6 +42,7 @@ const PAGE_LABELS: Record<AppPage, string> = {
   landing: 'Home',
   login: 'Sign In',
   register: 'Register',
+  'admin-login': 'Admin Login',
   dashboard: 'Dashboard',
   roadmap: 'Learning Roadmap',
   library: 'Knowledge Library',
@@ -53,7 +55,6 @@ const PAGE_LABELS: Record<AppPage, string> = {
   leaderboard: 'Leaderboard',
   achievements: 'Achievements & Certificates',
   profile: 'Profile & Notes',
-  'admin-login': 'Admin Login',
   admin: 'Admin Console',
 };
 
@@ -102,21 +103,38 @@ export default function App() {
         }>('/api/puzzles'),
         apiRequest<{ exams: ExamDefinition[]; results: ExamResultRecord[] }>('/api/exams'),
       ]);
-      // Validate API payloads before putting them into React state.
-      // A static host may return the SPA's index.html for /api/* routes;
-      // never let missing response properties replace these arrays with undefined.
+
       setStages(Array.isArray(curRes?.stages) ? curRes.stages : []);
       setLessons(Array.isArray(curRes?.lessons) ? curRes.lessons : []);
       setBadges(Array.isArray(curRes?.badges) ? curRes.badges : []);
-      setAnnouncements(Array.isArray(curRes?.announcements) ? curRes.announcements : []);
+      setAnnouncements(
+        Array.isArray(curRes?.announcements) ? curRes.announcements : [],
+      );
+
       setStats(
         curRes?.stats && typeof curRes.stats === 'object'
-          ? { totalStages: 10, totalLessons: 0, totalPuzzles: 0, totalExams: 0, ...curRes.stats }
-          : { totalStages: 10, totalLessons: 0, totalPuzzles: 0, totalExams: 0 },
+          ? {
+              totalStages: 10,
+              totalLessons: 0,
+              totalPuzzles: 0,
+              totalExams: 0,
+              ...curRes.stats,
+            }
+          : {
+              totalStages: 10,
+              totalLessons: 0,
+              totalPuzzles: 0,
+              totalExams: 0,
+            },
       );
+
       setPuzzles(Array.isArray(puzRes?.puzzles) ? puzRes.puzzles : []);
-      setPuzzleCategories(Array.isArray(puzRes?.categories) ? puzRes.categories : []);
-      setPuzzleAttempts(Array.isArray(puzRes?.attempts) ? puzRes.attempts : []);
+      setPuzzleCategories(
+        Array.isArray(puzRes?.categories) ? puzRes.categories : [],
+      );
+      setPuzzleAttempts(
+        Array.isArray(puzRes?.attempts) ? puzRes.attempts : [],
+      );
       setExams(Array.isArray(exRes?.exams) ? exRes.exams : []);
       setExamResults(Array.isArray(exRes?.results) ? exRes.results : []);
     } catch (err) {
@@ -134,6 +152,7 @@ export default function App() {
     if (page === 'puzzles' || page === 'ctf') {
       setSelectedPuzzleId(null);
     }
+
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }
@@ -142,7 +161,20 @@ export default function App() {
     setAuthToken(token);
     setUser(authedUser);
     loadPlatformData();
+
     navigate(authedUser.role === 'admin' ? 'admin' : 'dashboard');
+  }
+
+  // Admin login must reject student accounts.
+  function handleAuthSuccess(token: string, authedUser: UserProfile) {
+    if (currentPage === 'admin-login' && authedUser.role !== 'admin') {
+      window.alert(
+        'Access denied. This login page is only for administrator accounts.',
+      );
+      return;
+    }
+
+    handleAuthenticated(token, authedUser);
   }
 
   function handleLogout() {
@@ -171,14 +203,20 @@ export default function App() {
     navigate('ai-tutor');
   }
 
-  function handleAskAiForHint(puzzle: PuzzleChallenge, lastWrongAnswer?: string) {
+  function handleAskAiForHint(
+    puzzle: PuzzleChallenge,
+    lastWrongAnswer?: string,
+  ) {
     setAiTopicContext(
-      `${puzzle.code} (${puzzle.title})${lastWrongAnswer ? ` — Learner tried "${lastWrongAnswer}"` : ''}`,
+      `${puzzle.code} (${puzzle.title})${
+        lastWrongAnswer ? ` — Learner tried "${lastWrongAnswer}"` : ''
+      }`,
     );
     navigate('ai-tutor');
   }
 
-  const activeLesson = lessons.find((l) => l.id === selectedLessonId) || lessons[0] || null;
+  const activeLesson =
+    lessons.find((l) => l.id === selectedLessonId) || lessons[0] || null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -188,7 +226,9 @@ export default function App() {
         user={user}
         onLogout={handleLogout}
         breadcrumb={
-          currentPage === 'topic' && activeLesson ? activeLesson.title : PAGE_LABELS[currentPage]
+          currentPage === 'topic' && activeLesson
+            ? activeLesson.title
+            : PAGE_LABELS[currentPage]
         }
       >
         {loadingInitial && currentPage !== 'landing' ? (
@@ -198,26 +238,29 @@ export default function App() {
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={currentPage === 'topic' ? `topic-${activeLesson?.id}` : currentPage}
+              key={
+                currentPage === 'topic'
+                  ? `topic-${activeLesson?.id}`
+                  : currentPage
+              }
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              transition={{
+                duration: 0.2,
+                ease: [0.22, 1, 0.36, 1],
+              }}
             >
-              {currentPage === 'landing' && (
-                <LandingPage
-                  stages={stages}
-                  stats={stats}
-                  onNavigate={navigate}
-                  isAuthenticated={Boolean(user)}
-                />
-              )}
-
-              {(currentPage === 'login' || currentPage === 'register') && (
+              {/* Student Login, Registration and Admin Login */}
+              {(currentPage === 'login' ||
+                currentPage === 'register' ||
+                currentPage === 'admin-login') && (
                 <AuthPages
-                  mode={currentPage}
+                  mode={
+                    currentPage === 'register' ? 'register' : 'login'
+                  }
                   onNavigate={navigate}
-                  onAuthenticated={handleAuthenticated}
+                  onAuthenticated={handleAuthSuccess}
                 />
               )}
 
@@ -293,7 +336,10 @@ export default function App() {
               )}
 
               {currentPage === 'ai-tutor' && (
-                <AiTutorPage key={aiTopicContext} initialTopicContext={aiTopicContext} />
+                <AiTutorPage
+                  key={aiTopicContext}
+                  initialTopicContext={aiTopicContext}
+                />
               )}
 
               {currentPage === 'exams' && (
@@ -302,12 +348,16 @@ export default function App() {
                   results={examResults}
                   user={user}
                   onUserUpdated={setUser}
-                  onExamRecorded={(rec) => setExamResults((prev) => [rec, ...prev])}
+                  onExamRecorded={(rec) =>
+                    setExamResults((prev) => [rec, ...prev])
+                  }
                   onNavigate={navigate}
                 />
               )}
 
-              {currentPage === 'leaderboard' && <LeaderboardPage currentUser={user} />}
+              {currentPage === 'leaderboard' && (
+                <LeaderboardPage currentUser={user} />
+              )}
 
               {currentPage === 'achievements' && (
                 <AchievementsPage
@@ -319,11 +369,38 @@ export default function App() {
               )}
 
               {currentPage === 'profile' && (
-                <ProfilePage user={user} examResults={examResults} onNavigate={navigate} />
+                <ProfilePage
+                  user={user}
+                  examResults={examResults}
+                  onNavigate={navigate}
+                />
               )}
 
-              {currentPage === 'admin' && (
-                <AdminDashboardPage user={user} onDataChanged={loadPlatformData} />
+              {/* Admin Dashboard: admin accounts only */}
+              {currentPage === 'admin' && user?.role === 'admin' && (
+                <AdminDashboardPage
+                  user={user}
+                  onDataChanged={loadPlatformData}
+                />
+              )}
+
+              {/* Prevent non-admin users from viewing the Admin Dashboard */}
+              {currentPage === 'admin' && user?.role !== 'admin' && (
+                <div className="p-8 rounded-2xl cq-surface">
+                  <h2 className="text-xl font-bold mb-3">
+                    Admin Access Required
+                  </h2>
+                  <p className="text-sm text-[#9AA9BE] mb-5">
+                    You must sign in with an administrator account to access
+                    this area.
+                  </p>
+                  <button
+                    onClick={() => navigate('admin-login')}
+                    className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors"
+                  >
+                    Go to Admin Login
+                  </button>
+                </div>
               )}
             </motion.div>
           </AnimatePresence>
