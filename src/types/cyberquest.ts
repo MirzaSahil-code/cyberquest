@@ -14,6 +14,7 @@ export type AppPage =
   | 'leaderboard'
   | 'achievements'
   | 'profile'
+  | 'admin-login'
   | 'admin';
 
 export type UserRole = 'student' | 'admin';
