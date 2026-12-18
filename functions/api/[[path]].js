@@ -393,7 +393,202 @@ export async function onRequest({ request, env }) {
       return json({ user: await profile(db, user.id) });
     }
 
-    return json({
+    
+    if (method === "GET" && path === "/api/admin/overview") {
+      const admin = await getUser(request, env);
+
+      if (!admin) {
+        return json({ error: "Authentication required. Please sign in." }, 401);
+      }
+
+      if (admin.role !== "admin") {
+        return json({ error: "Administrator privileges required." }, 403);
+      }
+
+      const count = async (sql) => {
+        const r = await db.prepare(sql).first();
+        return Number(r?.c || 0);
+      };
+
+      const [
+        usersCount,
+        solvesCount,
+        lessonsCompleted,
+        examsTaken,
+        examsPassed,
+        totalAttempts,
+        correctAttempts,
+        usersResult,
+        stagesResult,
+        lessonsResult,
+        puzzlesResult,
+        examsResult,
+        announcementsResult,
+        aiConfig
+      ] = await Promise.all([
+        count("SELECT COUNT(*) AS c FROM users"),
+        count("SELECT COUNT(*) AS c FROM puzzle_solves"),
+        count("SELECT COUNT(*) AS c FROM lesson_completions"),
+        count("SELECT COUNT(*) AS c FROM exam_results"),
+        count("SELECT COUNT(*) AS c FROM exam_results WHERE passed = 1"),
+        count("SELECT COUNT(*) AS c FROM puzzle_attempts"),
+        count("SELECT COUNT(*) AS c FROM puzzle_attempts WHERE is_correct = 1"),
+
+        db.prepare(`
+          SELECT id,email,name,handle,role,xp,streak,learning_minutes,created_at
+          FROM users ORDER BY created_at DESC LIMIT 100
+        `).all(),
+
+        db.prepare("SELECT * FROM stages ORDER BY stage_order ASC").all(),
+        db.prepare("SELECT * FROM lessons ORDER BY stage_order ASC").all(),
+        db.prepare("SELECT * FROM puzzles ORDER BY stage_order ASC, code ASC").all(),
+        db.prepare("SELECT * FROM exams ORDER BY stage_order ASC").all(),
+        db.prepare("SELECT * FROM announcements ORDER BY created_at DESC").all(),
+        db.prepare("SELECT * FROM ai_config WHERE id = ?").bind("default").first()
+      ]);
+
+      const attemptStats = await db.prepare(`
+        SELECT puzzle_id, COUNT(*) AS attempts,
+        SUM(is_correct) AS successes
+        FROM puzzle_attempts GROUP BY puzzle_id
+      `).all();
+
+      const attemptMap = new Map(
+        (attemptStats.results || []).map(r => [
+          r.puzzle_id,
+          {
+            attempts: Number(r.attempts),
+            successes: Number(r.successes || 0)
+          }
+        ])
+      );
+
+      const users = usersResult.results.map(u => ({
+        id: String(u.id),
+        email: String(u.email),
+        name: String(u.name),
+        handle: String(u.handle || ""),
+        role: String(u.role),
+        xp: Number(u.xp || 0),
+        streak: Number(u.streak || 0),
+        learningMinutes: Number(u.learning_minutes || 0),
+        createdAt: String(u.created_at)
+      }));
+
+      const stages = stagesResult.results.map(s => ({
+        id: String(s.id),
+        order: Number(s.stage_order),
+        title: String(s.title),
+        subtitle: String(s.subtitle),
+        description: String(s.description),
+        requiredXpToUnlock: Number(s.required_xp_to_unlock),
+        requiredLessonsFromPrevStage: Number(s.required_lessons_from_prev_stage),
+        topics: JSON.parse(s.topics_json || "[]"),
+        isPublished: Boolean(s.is_published)
+      }));
+
+      const lessons = lessonsResult.results.map(l => ({
+        ...JSON.parse(l.content_json || "{}"),
+        isPublished: Boolean(l.is_published)
+      }));
+
+      const puzzles = puzzlesResult.results.map(p => {
+        const stats = attemptMap.get(p.id) || {
+          attempts: 0,
+          successes: 0
+        };
+
+        return {
+          id: String(p.id),
+          code: String(p.code),
+          topic: String(p.topic),
+          subtopic: String(p.subtopic),
+          stageOrder: Number(p.stage_order),
+          difficulty: String(p.difficulty),
+          category: String(p.category),
+          canonicalCategory: String(p.category),
+          challengeType: String(p.challenge_type),
+          title: String(p.title),
+          description: String(p.description),
+          learningObjective: String(p.learning_objective),
+          estimatedMinutes: Number(p.estimated_minutes || 10),
+          artifact: p.artifact || "",
+          options: p.options_json ? JSON.parse(p.options_json) : undefined,
+          inputPlaceholder: p.input_placeholder || undefined,
+          xpReward: Number(p.xp_reward),
+          isCtf: Boolean(p.is_ctf),
+          isDaily: Boolean(p.is_daily),
+          isWeekly: Boolean(p.is_weekly),
+          isTimed: Boolean(p.is_timed),
+          acceptedAnswers: JSON.parse(p.accepted_answers_json || "[]"),
+          hints: JSON.parse(p.hints_json || "[]"),
+          solutionExplanation: String(p.solution_explanation || ""),
+          stepByStepSolution: JSON.parse(p.step_by_step_json || "[]"),
+          relatedLessonId: p.related_lesson_id || undefined,
+          nextPuzzleId: p.next_puzzle_id || undefined,
+          solveCount: Number(p.solve_count || 0),
+          attemptCount: stats.attempts,
+          accuracyRate: stats.attempts
+            ? Math.round(stats.successes / stats.attempts * 100)
+            : 100,
+          isPublished: Boolean(p.is_published)
+        };
+      });
+
+      const exams = examsResult.results.map(ex => ({
+        id: String(ex.id),
+        title: String(ex.title),
+        description: String(ex.description),
+        scopeType: String(ex.scope_type),
+        stageOrder: ex.stage_order == null ? 1 : Number(ex.stage_order),
+        timeLimitMinutes: Number(ex.time_limit_minutes),
+        passingScorePercent: Number(ex.passing_score_percent),
+        xpReward: Number(ex.xp_reward),
+        questions: JSON.parse(ex.questions_json || "[]"),
+        isPublished: Boolean(ex.is_published)
+      }));
+
+      const announcements = announcementsResult.results.map(a => ({
+        id: String(a.id),
+        title: String(a.title),
+        body: String(a.body),
+        category: String(a.category),
+        createdAt: String(a.created_at),
+        isActive: Boolean(a.is_active)
+      }));
+
+      return json({
+        analytics: {
+          usersCount,
+          solvesCount,
+          lessonsCompleted,
+          examsTaken,
+          examPassRate: examsTaken
+            ? Math.round(examsPassed / examsTaken * 100)
+            : 0,
+          totalPuzzles: puzzles.length,
+          publishedPuzzles: puzzles.filter(p => p.isPublished).length,
+          puzzleAttemptAccuracy: totalAttempts
+            ? Math.round(correctAttempts / totalAttempts * 100)
+            : 100
+        },
+        users,
+        stages,
+        lessons,
+        puzzles,
+        exams,
+        announcements,
+        aiConfig: {
+          model: String(aiConfig?.model || "gemini-4-hydrogen"),
+          thinkingLevel: String(aiConfig?.thinking_level || "medium"),
+          hintFirstMode: Boolean(aiConfig?.hint_first_mode ?? 1),
+          customSystemDirective: String(
+            aiConfig?.custom_system_directive || ""
+          )
+        }
+      });
+    }
+return json({
       error: "This API route has not been migrated yet.",
       path,
       method,
