@@ -53,6 +53,7 @@ const PAGE_LABELS: Record<AppPage, string> = {
   leaderboard: 'Leaderboard',
   achievements: 'Achievements & Certificates',
   profile: 'Profile & Notes',
+  'admin-login': 'Admin Login',
   admin: 'Admin Console',
 };
 
