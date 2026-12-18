@@ -35,11 +35,11 @@ async function hashPassword(password) {
     ["deriveBits"]
   );
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" },
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
     key,
     256
   );
-  return `pbkdf2$310000$${encode(salt)}$${encode(new Uint8Array(bits))}`;
+  return `pbkdf2$100000$${encode(salt)}$${encode(new Uint8Array(bits))}`;
 }
 
 async function verifyPassword(password, stored) {
