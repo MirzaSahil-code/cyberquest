@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import {
   Award,
@@ -12,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
+  ShieldCheck,
   SlidersHorizontal,
   Terminal,
   Trophy,
@@ -50,7 +52,12 @@ const WORKSPACE_NAV: NavItem[] = [
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
   { id: 'achievements', label: 'Certificates', icon: Award },
   { id: 'profile', label: 'Profile & Notes', icon: User },
-  { id: 'admin', label: 'Admin Console', icon: SlidersHorizontal, adminOnly: true },
+  {
+    id: 'admin',
+    label: 'Admin Console',
+    icon: SlidersHorizontal,
+    adminOnly: true,
+  },
 ];
 
 export function ShellLayout({
@@ -63,14 +70,19 @@ export function ShellLayout({
 }: ShellLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const isPublicPage = currentPage === 'landing' || currentPage === 'login' || currentPage === 'register';
+
+  const isPublicPage =
+    currentPage === 'landing' ||
+    currentPage === 'login' ||
+    currentPage === 'register' ||
+    currentPage === 'admin-login';
 
   if (isPublicPage) {
     return (
       <div className="min-h-screen bg-[#05080F] text-[#F5F8FF] flex flex-col">
-        {/* Clean Public Top Bar */}
+        {/* Public Website Header */}
         <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#05080F]/92 backdrop-blur-md">
-          <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+          <div className="max-w-7xl mx-auto px-6 min-h-16 flex flex-wrap items-center justify-between gap-3 py-3">
             <button
               type="button"
               onClick={() => onNavigate('landing')}
@@ -80,49 +92,68 @@ export function ShellLayout({
               <CyberQuestLogo size="md" showWordmark />
             </button>
 
-            <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#9AA9BE]">
+            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA9BE]">
               <button
                 type="button"
                 onClick={() => onNavigate('roadmap')}
-                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 Roadmap
               </button>
+
               <button
                 type="button"
                 onClick={() => onNavigate('library')}
-                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 Library
               </button>
+
               <button
                 type="button"
                 onClick={() => onNavigate('puzzles')}
-                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 Puzzles
               </button>
+
               <button
                 type="button"
                 onClick={() => onNavigate('labs')}
-                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 Labs
               </button>
+
               <button
                 type="button"
                 onClick={() => onNavigate(user ? 'dashboard' : 'login')}
-                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#F5F8FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 {user ? 'Console' : 'Sign In'}
               </button>
             </nav>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('admin-login')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                    currentPage === 'admin-login'
+                      ? 'border-[#00F5A0]/50 text-[#00F5A0] bg-[#00F5A0]/10'
+                      : 'border-slate-700 text-[#9AA9BE] hover:text-[#00F5A0] hover:border-[#00F5A0]/50'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Admin Login
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => onNavigate(user ? 'dashboard' : 'register')}
-                className="px-4 py-2 text-sm font-semibold rounded-lg bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-[0_0_24px_-6px_rgba(0,245,160,0.6)]"
+                className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 transition-all whitespace-nowrap cursor-pointer shadow-[0_0_24px_-6px_rgba(0,245,160,0.6)]"
               >
                 {user ? 'Open Dashboard' : 'Start Learning'}
               </button>
@@ -137,11 +168,13 @@ export function ShellLayout({
     );
   }
 
-  const visibleNav = WORKSPACE_NAV.filter((item) => !item.adminOnly || user?.role === 'admin');
+  const visibleNav = WORKSPACE_NAV.filter(
+    (item) => !item.adminOnly || user?.role === 'admin',
+  );
 
   return (
     <div className="min-h-screen bg-[#05080F] text-[#F5F8FF] flex">
-      {/* Collapsible Desktop Sidebar */}
+      {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:flex lg:flex-col shrink-0 border-r border-slate-800/80 bg-[#0A1220] transition-[width] duration-200 ${
           sidebarCollapsed ? 'w-[76px]' : 'w-64'
@@ -166,7 +199,11 @@ export function ShellLayout({
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
           </button>
         </div>
 
@@ -174,7 +211,9 @@ export function ShellLayout({
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active =
-              currentPage === item.id || (currentPage === 'topic' && item.id === 'library');
+              currentPage === item.id ||
+              (currentPage === 'topic' && item.id === 'library');
+
             return (
               <button
                 key={item.id}
@@ -196,12 +235,16 @@ export function ShellLayout({
                     className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#00F5A0]/15 to-[#00CFFF]/10 border border-[#00F5A0]/35"
                   />
                 )}
+
                 <Icon
                   className={`relative z-10 w-4 h-4 shrink-0 ${
                     active ? 'text-[#00F5A0]' : 'text-[#9AA9BE]'
                   }`}
                 />
-                {!sidebarCollapsed && <span className="relative z-10 truncate">{item.label}</span>}
+
+                {!sidebarCollapsed && (
+                  <span className="relative z-10 truncate">{item.label}</span>
+                )}
               </button>
             );
           })}
@@ -212,7 +255,9 @@ export function ShellLayout({
             <div className="space-y-3">
               {!sidebarCollapsed && (
                 <div className="min-w-0 px-1">
-                  <p className="text-sm font-medium text-[#F5F8FF] truncate">{user.name}</p>
+                  <p className="text-sm font-medium text-[#F5F8FF] truncate">
+                    {user.name}
+                  </p>
                   <p className="text-xs text-[#9AA9BE] truncate mt-0.5">
                     Level {user.level} ·{' '}
                     <span className="font-mono tabular-nums text-[#00F5A0] font-semibold">
@@ -221,6 +266,7 @@ export function ShellLayout({
                   </p>
                 </div>
               )}
+
               <button
                 type="button"
                 onClick={onLogout}
@@ -238,12 +284,22 @@ export function ShellLayout({
                   Sign in to persist XP, stage unlocks, and certificates.
                 </p>
               )}
+
               <button
                 type="button"
                 onClick={() => onNavigate('login')}
                 className="w-full px-3 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 transition-all cursor-pointer"
               >
                 {sidebarCollapsed ? 'In' : 'Sign In / Register'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('admin-login')}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[#00F5A0] border border-[#00F5A0]/30 hover:bg-[#00F5A0]/10 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {!sidebarCollapsed && 'Admin Login'}
               </button>
             </div>
           )}
@@ -253,7 +309,11 @@ export function ShellLayout({
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/75" onClick={() => setMobileMenuOpen(false)} />
+          <div
+            className="fixed inset-0 bg-black/75"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+
           <aside className="relative w-72 max-w-[85vw] bg-[#0A1220] border-r border-slate-800 flex flex-col z-10">
             <div className="h-16 px-4 border-b border-slate-800 flex items-center justify-between">
               <button
@@ -266,6 +326,7 @@ export function ShellLayout({
               >
                 <CyberQuestLogo size="sm" showWordmark />
               </button>
+
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -275,10 +336,12 @@ export function ShellLayout({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
             <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
               {visibleNav.map((item) => {
                 const Icon = item.icon;
                 const active = currentPage === item.id;
+
                 return (
                   <button
                     key={item.id}
@@ -298,7 +361,22 @@ export function ShellLayout({
                   </button>
                 );
               })}
+
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigate('admin-login');
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-[#00F5A0] hover:bg-[#00F5A0]/10 transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Admin Login</span>
+                </button>
+              )}
             </nav>
+
             <div className="p-4 border-t border-slate-800">
               {user ? (
                 <button
@@ -340,13 +418,21 @@ export function ShellLayout({
             >
               <Menu className="w-5 h-5" />
             </button>
+
             <div className="flex items-center gap-2.5 text-sm text-[#9AA9BE] truncate">
               <CyberQuestLogo size="xs" className="lg:hidden" />
-              <span className="text-[#F5F8FF] font-display font-semibold">CyberQuest</span>
+              <span className="text-[#F5F8FF] font-display font-semibold">
+                CyberQuest
+              </span>
+
               {breadcrumb && (
                 <>
-                  <span className="text-slate-600" aria-hidden="true">/</span>
-                  <span className="text-[#00D9FF] font-medium truncate">{breadcrumb}</span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="text-[#00D9FF] font-medium truncate">
+                    {breadcrumb}
+                  </span>
                 </>
               )}
             </div>
@@ -359,11 +445,22 @@ export function ShellLayout({
                   <span className="font-mono tabular-nums text-[#00F5A0] font-semibold">
                     {user.xp} XP
                   </span>
-                  <span aria-hidden="true" className="text-slate-700">·</span>
+
+                  <span aria-hidden="true" className="text-slate-700">
+                    ·
+                  </span>
+
                   <span>Stage {user.unlockedStageOrder}/10</span>
-                  <span aria-hidden="true" className="text-slate-700">·</span>
-                  <span className="font-mono tabular-nums text-[#F5F8FF]">{user.streak}d streak</span>
+
+                  <span aria-hidden="true" className="text-slate-700">
+                    ·
+                  </span>
+
+                  <span className="font-mono tabular-nums text-[#F5F8FF]">
+                    {user.streak}d streak
+                  </span>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => onNavigate('profile')}
@@ -384,7 +481,9 @@ export function ShellLayout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {children}
+        </main>
 
         <CreatorFooter onNavigate={onNavigate} />
       </div>
