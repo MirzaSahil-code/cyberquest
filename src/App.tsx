@@ -96,17 +96,23 @@ export default function App() {
             totalExams: number;
           };
         }>('/api/curriculum'),
+
         apiRequest<{
           puzzles: PuzzleChallenge[];
           categories: PuzzleCategorySummary[];
           attempts: PuzzleAttemptRecord[];
         }>('/api/puzzles'),
-        apiRequest<{ exams: ExamDefinition[]; results: ExamResultRecord[] }>('/api/exams'),
+
+        apiRequest<{
+          exams: ExamDefinition[];
+          results: ExamResultRecord[];
+        }>('/api/exams'),
       ]);
 
       setStages(Array.isArray(curRes?.stages) ? curRes.stages : []);
       setLessons(Array.isArray(curRes?.lessons) ? curRes.lessons : []);
       setBadges(Array.isArray(curRes?.badges) ? curRes.badges : []);
+
       setAnnouncements(
         Array.isArray(curRes?.announcements) ? curRes.announcements : [],
       );
@@ -129,12 +135,15 @@ export default function App() {
       );
 
       setPuzzles(Array.isArray(puzRes?.puzzles) ? puzRes.puzzles : []);
+
       setPuzzleCategories(
         Array.isArray(puzRes?.categories) ? puzRes.categories : [],
       );
+
       setPuzzleAttempts(
         Array.isArray(puzRes?.attempts) ? puzRes.attempts : [],
       );
+
       setExams(Array.isArray(exRes?.exams) ? exRes.exams : []);
       setExamResults(Array.isArray(exRes?.results) ? exRes.results : []);
     } catch (err) {
@@ -165,7 +174,7 @@ export default function App() {
     navigate(authedUser.role === 'admin' ? 'admin' : 'dashboard');
   }
 
-  // Admin login must reject student accounts.
+  // Protect the separate Admin Login page from student accounts.
   function handleAuthSuccess(token: string, authedUser: UserProfile) {
     if (currentPage === 'admin-login' && authedUser.role !== 'admin') {
       window.alert(
@@ -193,8 +202,10 @@ export default function App() {
 
   function handleOpenPuzzle(puzzleId: string) {
     const target = puzzles.find((p) => p.id === puzzleId);
+
     setSelectedPuzzleId(puzzleId);
     setCurrentPage(target?.isCtf ? 'ctf' : 'puzzles');
+
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }
 
@@ -212,6 +223,7 @@ export default function App() {
         lastWrongAnswer ? ` — Learner tried "${lastWrongAnswer}"` : ''
       }`,
     );
+
     navigate('ai-tutor');
   }
 
@@ -231,7 +243,11 @@ export default function App() {
             : PAGE_LABELS[currentPage]
         }
       >
-        {loadingInitial && currentPage !== 'landing' ? (
+        {loadingInitial &&
+        currentPage !== 'landing' &&
+        currentPage !== 'login' &&
+        currentPage !== 'register' &&
+        currentPage !== 'admin-login' ? (
           <div className="p-8 rounded-2xl cq-surface text-sm text-[#9AA9BE]">
             Loading CyberQuest training environment...
           </div>
@@ -251,14 +267,22 @@ export default function App() {
                 ease: [0.22, 1, 0.36, 1],
               }}
             >
+              {/* Landing Page */}
+              {currentPage === 'landing' && (
+                <LandingPage
+                  stages={stages}
+                  stats={stats}
+                  onNavigate={navigate}
+                  isAuthenticated={Boolean(user)}
+                />
+              )}
+
               {/* Student Login, Registration and Admin Login */}
               {(currentPage === 'login' ||
                 currentPage === 'register' ||
                 currentPage === 'admin-login') && (
                 <AuthPages
-                  mode={
-                    currentPage === 'register' ? 'register' : 'login'
-                  }
+                  mode={currentPage}
                   onNavigate={navigate}
                   onAuthenticated={handleAuthSuccess}
                 />
@@ -376,7 +400,7 @@ export default function App() {
                 />
               )}
 
-              {/* Admin Dashboard: admin accounts only */}
+              {/* Admin Dashboard: administrator accounts only */}
               {currentPage === 'admin' && user?.role === 'admin' && (
                 <AdminDashboardPage
                   user={user}
@@ -384,16 +408,18 @@ export default function App() {
                 />
               )}
 
-              {/* Prevent non-admin users from viewing the Admin Dashboard */}
+              {/* Prevent non-admin users from viewing Admin Dashboard */}
               {currentPage === 'admin' && user?.role !== 'admin' && (
                 <div className="p-8 rounded-2xl cq-surface">
                   <h2 className="text-xl font-bold mb-3">
                     Admin Access Required
                   </h2>
+
                   <p className="text-sm text-[#9AA9BE] mb-5">
                     You must sign in with an administrator account to access
                     this area.
                   </p>
+
                   <button
                     onClick={() => navigate('admin-login')}
                     className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors"
