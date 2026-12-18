@@ -25,19 +25,6 @@ const decode = (s) =>
 const clean = (v, max = 160) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
 
-function safeEqual(a, b) {
-  const x = new TextEncoder().encode(a);
-  const y = new TextEncoder().encode(b);
-
-  if (x.length !== y.length) return false;
-
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) {
-    diff |= x[i] ^ y[i];
-  }
-  return diff === 0;
-}
-
 async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey(
@@ -543,64 +530,6 @@ export async function onRequest({ request, env }) {
 
       return json({
         user: await profile(db, user.id),
-      });
-    }
-
-    // TEMPORARY ADMIN PASSWORD RESET
-    if (
-      method === "POST" &&
-      path === "/api/auth/reset-admin-password"
-    ) {
-      const resetSecret = env.ADMIN_RESET_SECRET;
-
-      if (!resetSecret || resetSecret.length < 32) {
-        return json({
-          error: "Admin reset secret is not configured correctly.",
-        }, 503);
-      }
-
-      const suppliedSecret =
-        request.headers.get("X-Admin-Reset-Secret") || "";
-
-      if (!safeEqual(suppliedSecret, resetSecret)) {
-        return json({
-          error: "Reset authorization failed.",
-        }, 403);
-      }
-
-      const body = await request.json();
-
-      const newPassword =
-        typeof body.newPassword === "string"
-          ? body.newPassword
-          : "";
-
-      if (newPassword.length < 12 || newPassword.length > 128) {
-        return json({
-          error: "Password must contain between 12 and 128 characters.",
-        }, 400);
-      }
-
-      const admins = await db.prepare(
-        "SELECT id FROM users WHERE role = 'admin' LIMIT 2"
-      ).all();
-
-      if (!admins.results || admins.results.length !== 1) {
-        return json({
-          error: "Expected exactly one administrator account. No password was changed.",
-        }, 409);
-      }
-
-      const adminId = admins.results[0].id;
-      const passwordHash = await hashPassword(newPassword);
-
-      await db.prepare(
-        "UPDATE users SET password_hash = ? WHERE id = ? AND role = 'admin'"
-      ).bind(passwordHash, adminId).run();
-
-      return json({
-        success: true,
-        message: "Admin password updated successfully.",
       });
     }
 
