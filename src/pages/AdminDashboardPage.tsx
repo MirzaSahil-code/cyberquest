@@ -6,7 +6,6 @@ import {
   Eye,
   EyeOff,
   Plus,
-  Save,
   Search,
   ShieldAlert,
   Trash2,
@@ -16,7 +15,6 @@ import {
 import { CyberQuestLogo } from '../components/VisualWidgets';
 import { apiRequest } from '../lib/api';
 import type {
-  AiTutorConfig,
   AnnouncementItem,
   ExamDefinition,
   LessonTopic,
@@ -56,10 +54,9 @@ interface AdminOverviewResponse {
   puzzles: PuzzleChallenge[];
   exams: ExamDefinition[];
   announcements: AnnouncementItem[];
-  aiConfig: AiTutorConfig;
 }
 
-type AdminTab = 'analytics' | 'lessons' | 'puzzles' | 'exams' | 'users' | 'announcements' | 'ai' | 'admins';
+type AdminTab = 'analytics' | 'lessons' | 'puzzles' | 'exams' | 'users' | 'announcements' | 'admins';
 
 const OWNER_ADMIN_ID = 'adm_34a04278-9ff';
 
@@ -188,10 +185,6 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   const [aBody, setABody] = useState('');
   const [aCat, setACat] = useState<'Curriculum' | 'Competition' | 'Platform'>('Platform');
 
-  const [aiModel, setAiModel] = useState('gemini-4-hydrogen');
-  const [aiThinking, setAiThinking] = useState<'low' | 'medium' | 'high'>('medium');
-  const [aiHintFirst, setAiHintFirst] = useState(true);
-  const [aiDirective, setAiDirective] = useState('');
 
   async function handleRestoreOriginalContent() {
     const confirmed = window.confirm(
@@ -227,10 +220,6 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
     try {
       const res = await apiRequest<AdminOverviewResponse>('/api/admin/overview');
       setData(res);
-      setAiModel(res.aiConfig.model);
-      setAiThinking(res.aiConfig.thinkingLevel);
-      setAiHintFirst(res.aiConfig.hintFirstMode);
-      setAiDirective(res.aiConfig.customSystemDirective);
       if (res.exams.length > 0) setQExamId(res.exams[0].id);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Unable to load admin console.');
@@ -588,20 +577,6 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
     onDataChanged();
   }
 
-  async function handleSaveAiConfig(e: React.FormEvent) {
-    e.preventDefault();
-    await apiRequest('/api/admin/ai-config', {
-      method: 'PUT',
-      body: JSON.stringify({
-        model: aiModel,
-        thinkingLevel: aiThinking,
-        hintFirstMode: aiHintFirst,
-        customSystemDirective: aiDirective,
-      }),
-    });
-    setMsg('AI Tutor configuration persisted.');
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-4">
@@ -634,7 +609,6 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
           { id: 'users', label: 'Users & Ranks' },
           ...(isOwnerAdmin ? [{ id: 'admins', label: 'Admin Access' }] : []),
           { id: 'announcements', label: 'Announcements' },
-          { id: 'ai', label: 'AI Config' },
         ].map((t) => (
           <button
             key={t.id}
@@ -1754,66 +1728,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
             </div>
           )}
 
-          {tab === 'ai' && (
-            <form onSubmit={handleSaveAiConfig} className="max-w-2xl p-6 rounded-2xl cq-surface space-y-4">
-              <h2 className="text-base font-display font-bold text-[#F5F8FF]">
-                AI Cybersecurity Tutor Settings
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs text-[#9AA9BE] mb-1.5">Gemini Model</label>
-                  <select
-                    value={aiModel}
-                    onChange={(e) => setAiModel(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#05080F] border border-slate-700 text-xs text-[#F5F8FF]"
-                  >
-                    <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced Default)</option>
-                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast Lite)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-[#9AA9BE] mb-1.5">Reasoning Depth</label>
-                  <select
-                    value={aiThinking}
-                    onChange={(e) => setAiThinking(e.target.value as 'low' | 'medium' | 'high')}
-                    className="w-full px-3 py-2 rounded-xl bg-[#05080F] border border-slate-700 text-xs text-[#F5F8FF]"
-                  >
-                    <option value="low">Low (Lowest Latency)</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High (Deep Technical Step-by-Step)</option>
-                  </select>
-                </div>
-              </div>
 
-              <label className="flex items-center gap-2.5 text-xs text-[#F5F8FF]">
-                <input
-                  type="checkbox"
-                  checked={aiHintFirst}
-                  onChange={(e) => setAiHintFirst(e.target.checked)}
-                  className="accent-[#00F5A0]"
-                />
-                <span>Enforce Hint-First Pedagogy (do not reveal final solution immediately)</span>
-              </label>
-
-              <div>
-                <label className="block text-xs text-[#9AA9BE] mb-1.5">Custom Pedagogical Directive</label>
-                <textarea
-                  rows={3}
-                  value={aiDirective}
-                  onChange={(e) => setAiDirective(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#05080F] border border-slate-700 text-xs text-[#F5F8FF]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save AI Configuration</span>
-              </button>
-            </form>
-          )}
         </>
       )}
     </div>
