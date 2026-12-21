@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import {
   Award,
   BookOpen,
-  Bot,
   Compass,
   FileCheck2,
   Flag,
@@ -47,7 +46,6 @@ const WORKSPACE_NAV: NavItem[] = [
   { id: 'puzzles', label: 'Puzzle Arena', icon: Puzzle },
   { id: 'labs', label: 'Practical Labs', icon: Terminal },
   { id: 'ctf', label: 'CTF Arena', icon: Flag },
-  { id: 'ai-tutor', label: 'AI Tutor', icon: Bot },
   { id: 'exams', label: 'Exam Centre', icon: FileCheck2 },
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
   { id: 'achievements', label: 'Certificates', icon: Award },
