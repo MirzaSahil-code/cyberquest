@@ -101,3 +101,29 @@
     scroll-behavior: auto !important;
   }
 }
+
+
+/* CyberQuest responsive safeguards and mobile ergonomics */
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body, #root { min-height: 100%; width: 100%; }
+  html, body { max-width: 100%; overflow-x: clip; }
+  body { -webkit-text-size-adjust: 100%; }
+  img, video, canvas, svg { max-width: 100%; }
+  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  button, [role="button"] { touch-action: manipulation; }
+  input, select, textarea { max-width: 100%; }
+  pre, code { overflow-wrap: anywhere; }
+}
+@media (max-width: 640px) {
+  main { min-width: 0; }
+  main h1 { overflow-wrap: anywhere; }
+  main pre { max-width: 100%; overflow-x: auto; }
+  main table { display: block; max-width: 100%; overflow-x: auto; }
+  main input, main select, main textarea { font-size: 16px; }
+  main button { max-width: 100%; }
+  .cq-surface, .cq-surface-glass { min-width: 0; }
+}
+@media (max-width: 380px) {
+  main { padding-left: 12px !important; padding-right: 12px !important; }
+}
