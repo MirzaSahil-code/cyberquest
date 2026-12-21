@@ -102,6 +102,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   const [data, setData] = useState<AdminOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
+  const [restoringContent, setRestoringContent] = useState(false);
 
   const [lStage, setLStage] = useState(1);
   const [lTitle, setLTitle] = useState('');
@@ -184,6 +185,35 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   const [aiThinking, setAiThinking] = useState<'low' | 'medium' | 'high'>('medium');
   const [aiHintFirst, setAiHintFirst] = useState(true);
   const [aiDirective, setAiDirective] = useState('');
+
+  async function handleRestoreOriginalContent() {
+    const confirmed = window.confirm(
+      'Restore the original CyberQuest stages, lessons, puzzles, exams, badges and announcements into D1? Existing records and all user progress will be preserved.'
+    );
+    if (!confirmed) return;
+
+    setRestoringContent(true);
+    setMsg(null);
+    try {
+      const result = await apiRequest<{
+        ok: boolean;
+        message: string;
+        inserted: Record<string, number>;
+        totals: Record<string, number>;
+      }>('/api/admin/seed-content', { method: 'POST' });
+
+      const totals = Object.entries(result.totals || {})
+        .map(([table, count]) => `${table}: ${count}`)
+        .join(' · ');
+      setMsg(`Content restoration completed. ${totals}`);
+      await loadAdminData();
+      onDataChanged();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Content restoration failed.');
+    } finally {
+      setRestoringContent(false);
+    }
+  }
 
   async function loadAdminData() {
     setLoading(true);
@@ -523,9 +553,9 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <CyberQuestLogo size="md" />
-        <div>
+        <div className="flex-1 min-w-[180px]">
           <p className="text-xs font-mono uppercase tracking-wider text-[#00E676]">
             SaaS Operations & Curriculum Control
           </p>
@@ -533,6 +563,14 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
             Admin Operations Console
           </h1>
         </div>
+        <button
+          type="button"
+          onClick={handleRestoreOriginalContent}
+          disabled={restoringContent}
+          className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        >
+          {restoringContent ? 'Restoring Content...' : 'Restore Original Content'}
+        </button>
       </div>
 
       {/* Tabs */}
