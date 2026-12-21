@@ -1063,6 +1063,59 @@ export async function onRequest({ request, env }) {
     }
 
     // =========================================================
+
+    // Only the original account owner may create additional administrators.
+    if (method === "POST" && path === "/api/admin/admins") {
+      const actor = await getUser(request, env);
+
+      if (!actor) {
+        return json({ error: "Authentication required. Please sign in." }, 401);
+      }
+
+      if (actor.role !== "admin" || actor.id !== "adm_34a04278-9ff") {
+        return json({ error: "Only the CyberQuest owner can create administrators." }, 403);
+      }
+
+      const body = await request.json();
+      const email = clean(body.email, 160).toLowerCase();
+      const name = clean(body.name, 80);
+      const password = typeof body.password === "string" ? body.password : "";
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || password.length < 12) {
+        return json({
+          error: "Enter a valid email, name, and password with at least 12 characters."
+        }, 400);
+      }
+
+      const existing = await db.prepare(
+        "SELECT id FROM users WHERE email = ?"
+      ).bind(email).first();
+
+      if (existing) {
+        return json({ error: "An account with this email already exists." }, 409);
+      }
+
+      const id = `adm_${crypto.randomUUID().slice(0, 12)}`;
+      const handle = `admin_${id.slice(-6)}`;
+      const passwordHash = await hashPassword(password);
+      const now = new Date().toISOString();
+
+      await db.prepare(`
+        INSERT INTO users
+        (id, email, name, handle, password_hash, role, xp,
+         weekly_xp, streak, last_active_date, created_at)
+        VALUES (?, ?, ?, ?, ?, 'admin', 0, 0, 1, ?, ?)
+      `).bind(
+        id, email, name, handle, passwordHash, now.slice(0, 10), now
+      ).run();
+
+      return json({
+        ok: true,
+        message: "Administrator account created. They can now sign in from Admin Login.",
+        admin: { id, email, name, handle, role: "admin" }
+      }, 201);
+    }
+
     // ADMIN OVERVIEW API
     // =========================================================
 
