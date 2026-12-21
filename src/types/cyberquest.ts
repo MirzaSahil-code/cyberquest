@@ -9,7 +9,6 @@ export type AppPage =
   | 'puzzles'
   | 'labs'
   | 'ctf'
-  | 'ai-tutor'
   | 'exams'
   | 'leaderboard'
   | 'achievements'
