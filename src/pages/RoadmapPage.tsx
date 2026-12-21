@@ -27,8 +27,7 @@ export function RoadmapPage({ stages, lessons, user, onOpenLesson, onNavigate }:
             Zero to Master Cybersecurity Roadmap
           </h1>
           <p className="text-sm text-[#9AA9BE] mt-2">
-            Follow the connected stage path from computer fundamentals to enterprise mastery. Stages unlock
-            dynamically via XP milestones and prerequisite competency exams.
+            Follow the connected stage path from computer fundamentals to enterprise mastery. Stages unlock dynamically when you reach each XP milestone.
           </p>
         </div>
         <button
@@ -104,7 +103,7 @@ export function RoadmapPage({ stages, lessons, user, onOpenLesson, onNavigate }:
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[#9AA9BE]">
                           <Lock className="w-3.5 h-3.5" />
-                          Requires {stage.requiredXpToUnlock} XP & Stage {stage.order - 1} Competency
+                          Requires {stage.requiredXpToUnlock} XP
                         </span>
                       )}
                       <span aria-hidden="true" className="text-slate-600">·</span>
