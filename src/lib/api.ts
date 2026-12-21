@@ -1,8 +1,26 @@
-// In-memory Bearer token store (never written to localStorage/sessionStorage)
-let memoryAuthToken: string | null = null;
+// Keep the session token across page refreshes in this browser tab.
+// sessionStorage is cleared when the tab/browser session ends.
+function readStoredAuthToken(): string | null {
+  try {
+    return window.sessionStorage.getItem('cyberquest_auth_token');
+  } catch {
+    return null;
+  }
+}
+
+let memoryAuthToken: string | null = readStoredAuthToken();
 
 export function setAuthToken(token: string | null): void {
   memoryAuthToken = token;
+  try {
+    if (token) {
+      window.sessionStorage.setItem('cyberquest_auth_token', token);
+    } else {
+      window.sessionStorage.removeItem('cyberquest_auth_token');
+    }
+  } catch {
+    // The in-memory session still works if browser storage is unavailable.
+  }
 }
 
 export function getAuthToken(): string | null {
