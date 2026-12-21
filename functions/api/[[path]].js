@@ -288,9 +288,10 @@ async function getUser(request, env) {
 
   if (!token) return null;
 
-  return await env.cyberquest.prepare(
-    "SELECT id, email, name, role FROM users WHERE id = ?"
+  const user = await env.cyberquest.prepare(
+    "SELECT id, email, name, role, is_blocked FROM users WHERE id = ?"
   ).bind(token.uid).first();
+  return user && !Number(user.is_blocked || 0) ? user : null;
 }
 
 const CANONICAL_CATEGORIES = [
@@ -605,11 +606,12 @@ export async function onRequest({ request, env }) {
       }
 
       const user = await db.prepare(
-        "SELECT id, password_hash, role FROM users WHERE email = ?"
+        "SELECT id, password_hash, role, is_blocked FROM users WHERE email = ?"
       ).bind(email).first();
 
       if (
         !user ||
+        Number(user.is_blocked || 0) ||
         !(await verifyPassword(password, user.password_hash))
       ) {
         return json({
@@ -1117,34 +1119,94 @@ export async function onRequest({ request, env }) {
     }
 
 
-    // Owner-only account and administrator management.
+    // Super Admin-only user management. The fixed owner account cannot be modified.
     const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
-    if (method === "PUT" && adminUserMatch) {
+    if (adminUserMatch) {
       const actor = await getUser(request, env);
       if (!actor) return json({ error: "Authentication required. Please sign in." }, 401);
       if (actor.role !== "admin" || actor.id !== "adm_34a04278-9ff") {
-        return json({ error: "Only the Super Admin can manage accounts and administrator access." }, 403);
+        return json({ error: "Only the Super Admin can manage user accounts." }, 403);
       }
 
       const targetId = decodeURIComponent(adminUserMatch[1]);
       if (targetId === "adm_34a04278-9ff") {
-        return json({ error: "The Super Admin account cannot be changed here." }, 403);
+        return json({ error: "The Super Admin account is protected." }, 403);
       }
-
-      const body = await request.json();
-      const role = body.role === "admin" ? "admin" : "student";
-      const xp = Math.max(0, Math.min(10000000, Math.floor(Number(body.xp) || 0)));
       const target = await db.prepare("SELECT id FROM users WHERE id = ?").bind(targetId).first();
       if (!target) return json({ error: "Account not found." }, 404);
 
-      await db.prepare("UPDATE users SET role = ?, xp = ? WHERE id = ?")
-        .bind(role, xp, targetId).run();
+      if (method === "DELETE") {
+        const statements = [
+          "DELETE FROM lesson_completions WHERE user_id = ?",
+          "DELETE FROM puzzle_solves WHERE user_id = ?",
+          "DELETE FROM puzzle_hints_used WHERE user_id = ?",
+          "DELETE FROM puzzle_attempts WHERE user_id = ?",
+          "DELETE FROM lab_completions WHERE user_id = ?",
+          "DELETE FROM exam_results WHERE user_id = ?",
+          "DELETE FROM notes WHERE user_id = ?",
+          "DELETE FROM users WHERE id = ?"
+        ];
+        await db.batch(statements.map(sql => db.prepare(sql).bind(targetId)));
+        return json({ ok: true, message: "User account and associated records deleted." });
+      }
 
-      return json({
-        ok: true,
-        message: role === "admin" ? "Administrator access updated." : "Administrator access revoked.",
-        user: { id: targetId, role, xp }
-      });
+      if (method !== "PUT") return json({ error: "Method not allowed." }, 405);
+      const body = await request.json();
+      const action = clean(body.action, 32);
+
+      if (action === "block" || action === "unblock") {
+        await db.prepare("UPDATE users SET is_blocked = ? WHERE id = ?")
+          .bind(action === "block" ? 1 : 0, targetId).run();
+        return json({ ok: true, message: action === "block" ? "User blocked." : "User unblocked." });
+      }
+
+      if (action === "edit") {
+        const name = clean(body.name, 80);
+        const email = clean(body.email, 160).toLowerCase();
+        if (!name || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+          return json({ error: "Enter a valid name and email address." }, 400);
+        }
+        const duplicate = await db.prepare("SELECT id FROM users WHERE email = ? AND id != ?")
+          .bind(email, targetId).first();
+        if (duplicate) return json({ error: "That email address is already in use." }, 409);
+        await db.prepare("UPDATE users SET name = ?, email = ? WHERE id = ?")
+          .bind(name, email, targetId).run();
+        return json({ ok: true, message: "User details updated." });
+      }
+
+      if (action === "password") {
+        const password = typeof body.password === "string" ? body.password : "";
+        if (password.length < 12) return json({ error: "New password must be at least 12 characters." }, 400);
+        const passwordHash = await hashPassword(password);
+        await db.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+          .bind(passwordHash, targetId).run();
+        return json({ ok: true, message: "User password reset successfully." });
+      }
+
+      if (action === "progress-reset") {
+        const statements = [
+          "DELETE FROM lesson_completions WHERE user_id = ?",
+          "DELETE FROM puzzle_solves WHERE user_id = ?",
+          "DELETE FROM puzzle_hints_used WHERE user_id = ?",
+          "DELETE FROM puzzle_attempts WHERE user_id = ?",
+          "DELETE FROM lab_completions WHERE user_id = ?",
+          "DELETE FROM exam_results WHERE user_id = ?",
+          "UPDATE users SET xp = 0, weekly_xp = 0, streak = 1, learning_minutes = 0, total_attempts = 0, correct_attempts = 0, earned_badges = '[]' WHERE id = ?"
+        ];
+        await db.batch(statements.map(sql => db.prepare(sql).bind(targetId)));
+        return json({ ok: true, message: "User learning progress reset." });
+      }
+
+      if (action === "role" || action === "xp") {
+        const current = await db.prepare("SELECT role, xp FROM users WHERE id = ?").bind(targetId).first();
+        const role = action === "role" ? (body.role === "admin" ? "admin" : "student") : String(current.role);
+        const xp = action === "xp" ? Math.max(0, Math.min(10000000, Math.floor(Number(body.xp) || 0))) : Number(current.xp || 0);
+        await db.prepare("UPDATE users SET role = ?, xp = ? WHERE id = ?")
+          .bind(role, xp, targetId).run();
+        return json({ ok: true, message: "User account updated.", user: { id: targetId, role, xp } });
+      }
+
+      return json({ error: "Unknown user management action." }, 400);
     }
 
     // ADMIN OVERVIEW API
@@ -1196,8 +1258,8 @@ export async function onRequest({ request, env }) {
 
         db.prepare(`
           SELECT id,email,name,handle,role,xp,streak,
-          learning_minutes,created_at
-          FROM users ORDER BY created_at DESC LIMIT 100
+          learning_minutes,created_at,is_blocked
+          FROM users ORDER BY created_at DESC LIMIT 500
         `).all(),
 
         db.prepare(
@@ -1247,6 +1309,7 @@ export async function onRequest({ request, env }) {
         name: String(u.name),
         handle: String(u.handle || ""),
         role: String(u.role),
+        isBlocked: Boolean(u.is_blocked),
         xp: Number(u.xp || 0),
         streak: Number(u.streak || 0),
         learningMinutes: Number(u.learning_minutes || 0),
