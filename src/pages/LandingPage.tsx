@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Award,
   BookOpen,
-  Bot,
   CheckCircle2,
   Compass,
   Flag,
@@ -19,7 +18,6 @@ import { CyberHero3D } from '../components/CyberHero3D';
 import {
   AnimatedCounter,
   CyberQuestLogo,
-  CyberRobotAvatar,
   StageIcon,
 } from '../components/VisualWidgets';
 import type { AppPage, StageDefinition } from '../types/cyberquest';
