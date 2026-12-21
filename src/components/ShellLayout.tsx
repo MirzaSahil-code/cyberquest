@@ -80,14 +80,14 @@ export function ShellLayout({
       <div className="min-h-screen bg-[#05080F] text-[#F5F8FF] flex flex-col">
         {/* Public Website Header */}
         <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#05080F]/92 backdrop-blur-md">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-3">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-16 flex flex-nowrap items-center justify-between gap-2 sm:gap-3 py-3">
             <button
               type="button"
               onClick={() => onNavigate('landing')}
-              className="inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center whitespace-nowrap shrink-0 min-w-0 cursor-pointer"
               aria-label="CyberQuest Home"
             >
-              <CyberQuestLogo size="md" showWordmark />
+              <CyberQuestLogo size="sm" showWordmark className="gap-2 sm:gap-3" />
             </button>
 
             <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA9BE]">
@@ -151,7 +151,7 @@ export function ShellLayout({
               <button
                 type="button"
                 onClick={() => onNavigate(user ? 'dashboard' : 'register')}
-                className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 transition-all whitespace-nowrap cursor-pointer shadow-[0_0_24px_-6px_rgba(0,245,160,0.6)]"
+                className="hidden sm:inline-flex px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] hover:brightness-110 transition-all whitespace-nowrap cursor-pointer shadow-[0_0_24px_-6px_rgba(0,245,160,0.6)]"
               >
                 {user ? 'Open Dashboard' : 'Start Learning'}
               </button>
