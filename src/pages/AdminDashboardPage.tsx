@@ -526,6 +526,19 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   }
 
 
+
+  async function handleRevokeAdmin(account: { id: string; name: string; xp: number }) {
+    if (!isOwnerAdmin || account.id === OWNER_ADMIN_ID) return;
+    if (!window.confirm(`Revoke administrator access from ${account.name}? Their account will become a student account.`)) return;
+    try {
+      await handleUpdateUser(account.id, 'student', account.xp);
+      setMsg(`Administrator access revoked for ${account.name}.`);
+      onDataChanged();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Unable to revoke administrator access.');
+    }
+  }
+
   async function handleCreateAdmin(e: React.FormEvent) {
     e.preventDefault();
     if (!isOwnerAdmin) return;
@@ -1609,7 +1622,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
                   <h2 className="text-base font-display font-bold text-[#F5F8FF]">Create Administrator</h2>
                 </div>
                 <p className="text-xs text-[#9AA9BE] leading-relaxed">
-                  Owner-only control. New administrators receive full admin-console access, but cannot create other administrators.
+                  Super Admin control. You can create administrators and revoke their access at any time. Created administrators cannot manage other administrators.
                 </p>
                 <input
                   type="text"
@@ -1656,9 +1669,20 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
                       <p className="text-sm font-semibold text-[#F5F8FF]">{account.name}</p>
                       <p className="text-xs text-[#9AA9BE]">{account.email}</p>
                     </div>
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#00F5A0]">
-                      {account.id === OWNER_ADMIN_ID ? 'Owner' : 'Administrator'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#00F5A0]">
+                        {account.id === OWNER_ADMIN_ID ? 'SUPER ADMIN · OWNER' : 'ADMINISTRATOR'}
+                      </span>
+                      {account.id !== OWNER_ADMIN_ID && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeAdmin(account)}
+                          className="px-2.5 py-1 rounded-lg border border-red-500/40 text-red-300 hover:bg-red-500/10 text-[10px] font-semibold"
+                        >
+                          Revoke Access
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
