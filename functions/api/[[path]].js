@@ -1116,6 +1116,37 @@ export async function onRequest({ request, env }) {
       }, 201);
     }
 
+
+    // Owner-only account and administrator management.
+    const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (method === "PUT" && adminUserMatch) {
+      const actor = await getUser(request, env);
+      if (!actor) return json({ error: "Authentication required. Please sign in." }, 401);
+      if (actor.role !== "admin" || actor.id !== "adm_34a04278-9ff") {
+        return json({ error: "Only the Super Admin can manage accounts and administrator access." }, 403);
+      }
+
+      const targetId = decodeURIComponent(adminUserMatch[1]);
+      if (targetId === "adm_34a04278-9ff") {
+        return json({ error: "The Super Admin account cannot be changed here." }, 403);
+      }
+
+      const body = await request.json();
+      const role = body.role === "admin" ? "admin" : "student";
+      const xp = Math.max(0, Math.min(10000000, Math.floor(Number(body.xp) || 0)));
+      const target = await db.prepare("SELECT id FROM users WHERE id = ?").bind(targetId).first();
+      if (!target) return json({ error: "Account not found." }, 404);
+
+      await db.prepare("UPDATE users SET role = ?, xp = ? WHERE id = ?")
+        .bind(role, xp, targetId).run();
+
+      return json({
+        ok: true,
+        message: role === "admin" ? "Administrator access updated." : "Administrator access revoked.",
+        user: { id: targetId, role, xp }
+      });
+    }
+
     // ADMIN OVERVIEW API
     // =========================================================
 
