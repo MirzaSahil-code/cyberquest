@@ -9,7 +9,6 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ShellLayout } from './components/ShellLayout';
 import { apiRequest, setAuthToken } from './lib/api';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { AiTutorPage } from './pages/AiTutorPage';
 import { AuthPages } from './pages/AuthPages';
 import {
   AchievementsPage,
@@ -50,7 +49,6 @@ const PAGE_LABELS: Record<AppPage, string> = {
   puzzles: 'Puzzle Arena',
   labs: 'Practical Labs',
   ctf: 'CTF Arena',
-  'ai-tutor': 'AI Tutor',
   exams: 'Examination Centre',
   leaderboard: 'Leaderboard',
   achievements: 'Achievements & Certificates',
@@ -78,7 +76,6 @@ export default function App() {
   const [examResults, setExamResults] = useState<ExamResultRecord[]>([]);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [selectedPuzzleId, setSelectedPuzzleId] = useState<string | null>(null);
-  const [aiTopicContext, setAiTopicContext] = useState<string>('');
   const [loadingInitial, setLoadingInitial] = useState(true);
 
   const loadPlatformData = useCallback(async () => {
@@ -209,23 +206,6 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }
 
-  function handleAskAiAboutTopic(topicTitle: string) {
-    setAiTopicContext(topicTitle);
-    navigate('ai-tutor');
-  }
-
-  function handleAskAiForHint(
-    puzzle: PuzzleChallenge,
-    lastWrongAnswer?: string,
-  ) {
-    setAiTopicContext(
-      `${puzzle.code} (${puzzle.title})${
-        lastWrongAnswer ? ` — Learner tried "${lastWrongAnswer}"` : ''
-      }`,
-    );
-
-    navigate('ai-tutor');
-  }
 
   const activeLesson =
     lessons.find((l) => l.id === selectedLessonId) || lessons[0] || null;
@@ -328,7 +308,6 @@ export default function App() {
                   onBack={() => navigate('library')}
                   onUserUpdated={setUser}
                   onNavigate={navigate}
-                  onAskAiAboutTopic={handleAskAiAboutTopic}
                 />
               )}
 
@@ -347,7 +326,6 @@ export default function App() {
                   }}
                   onNavigate={navigate}
                   onOpenLesson={handleOpenLesson}
-                  onAskAiForHint={handleAskAiForHint}
                 />
               )}
 
@@ -359,12 +337,6 @@ export default function App() {
                 />
               )}
 
-              {currentPage === 'ai-tutor' && (
-                <AiTutorPage
-                  key={aiTopicContext}
-                  initialTopicContext={aiTopicContext}
-                />
-              )}
 
               {currentPage === 'exams' && (
                 <ExamCentrePage
