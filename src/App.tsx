@@ -56,8 +56,33 @@ const PAGE_LABELS: Record<AppPage, string> = {
   admin: 'Admin Console',
 };
 
+const VALID_APP_PAGES = new Set<AppPage>([
+  'landing', 'login', 'register', 'admin-login', 'dashboard', 'roadmap',
+  'library', 'topic', 'puzzles', 'labs', 'ctf', 'exams',
+  'leaderboard', 'achievements', 'profile', 'admin',
+]);
+
+function readSavedPage(): AppPage {
+  try {
+    const saved = window.sessionStorage.getItem('cyberquest_current_page');
+    return saved && VALID_APP_PAGES.has(saved as AppPage)
+      ? (saved as AppPage)
+      : 'landing';
+  } catch {
+    return 'landing';
+  }
+}
+
+function readSavedId(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<AppPage>('landing');
+  const [currentPage, setCurrentPage] = useState<AppPage>(readSavedPage);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [stages, setStages] = useState<StageDefinition[]>([]);
   const [lessons, setLessons] = useState<LessonTopic[]>([]);
@@ -74,8 +99,8 @@ export default function App() {
   const [puzzleAttempts, setPuzzleAttempts] = useState<PuzzleAttemptRecord[]>([]);
   const [exams, setExams] = useState<ExamDefinition[]>([]);
   const [examResults, setExamResults] = useState<ExamResultRecord[]>([]);
-  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [selectedPuzzleId, setSelectedPuzzleId] = useState<string | null>(null);
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(() => readSavedId('cyberquest_selected_lesson'));
+  const [selectedPuzzleId, setSelectedPuzzleId] = useState<string | null>(() => readSavedId('cyberquest_selected_puzzle'));
   const [loadingInitial, setLoadingInitial] = useState(true);
 
   const loadPlatformData = useCallback(async () => {
@@ -149,6 +174,19 @@ export default function App() {
       setLoadingInitial(false);
     }
   }, []);
+
+  // Keep the current screen across a browser refresh in this tab.
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('cyberquest_current_page', currentPage);
+      if (selectedLessonId) window.sessionStorage.setItem('cyberquest_selected_lesson', selectedLessonId);
+      else window.sessionStorage.removeItem('cyberquest_selected_lesson');
+      if (selectedPuzzleId) window.sessionStorage.setItem('cyberquest_selected_puzzle', selectedPuzzleId);
+      else window.sessionStorage.removeItem('cyberquest_selected_puzzle');
+    } catch {
+      // The app still works normally if browser storage is unavailable.
+    }
+  }, [currentPage, selectedLessonId, selectedPuzzleId]);
 
   useEffect(() => {
     let cancelled = false;
