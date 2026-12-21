@@ -1564,9 +1564,9 @@ export async function onRequest({ request, env }) {
       const actor=await requireSignedIn();
       if(!actor) return json({error:"Authentication required. Please sign in."},401);
       const puzzleId=decodeURIComponent(routeMatch[1]);
-      const answer=clean((await request.json()).answer,500);
+      const body=await request.json();
+      const answer=clean(body.answer,500);
       if(!answer) return json({error:"Please submit an answer before verifying."},400);
-      const body=await request.clone().json().catch(()=>({}));
       const puzzle=await db.prepare("SELECT * FROM puzzles WHERE id=? AND is_published=1").bind(puzzleId).first();
       if(!puzzle) return json({error:"Challenge not found."},404);
       const account=await db.prepare("SELECT xp,role FROM users WHERE id=?").bind(actor.id).first();
