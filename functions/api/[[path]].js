@@ -230,10 +230,9 @@ async function profile(db, id) {
         count >= Number(stage.required_lessons_from_prev_stage || 0) ||
         Number(exam?.c || 0) > 0;
 
-      if (
-        xp >= Number(stage.required_xp_to_unlock || 0) &&
-        meetsLessons
-      ) {
+      // XP milestones are the unlock requirement. Admin-granted XP
+      // must immediately unlock every stage whose XP threshold is met.
+      if (xp >= Number(stage.required_xp_to_unlock || 0)) {
         unlockedStageOrder = Number(stage.stage_order);
       } else {
         break;
