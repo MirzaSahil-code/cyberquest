@@ -284,13 +284,6 @@ export function StudentDashboard({
                 <span>Open Lesson Module</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('ai-tutor')}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#05080F] border border-slate-700 text-[#F5F8FF] hover:border-[#00CFFF]/50 transition-colors cursor-pointer"
-              >
-                Ask AI Tutor
-              </button>
             </div>
           )}
         </div>
