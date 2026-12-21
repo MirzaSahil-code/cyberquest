@@ -59,7 +59,9 @@ interface AdminOverviewResponse {
   aiConfig: AiTutorConfig;
 }
 
-type AdminTab = 'analytics' | 'lessons' | 'puzzles' | 'exams' | 'users' | 'announcements' | 'ai';
+type AdminTab = 'analytics' | 'lessons' | 'puzzles' | 'exams' | 'users' | 'announcements' | 'ai' | 'admins';
+
+const OWNER_ADMIN_ID = 'adm_34a04278-9ff';
 
 const ADMIN_CATEGORIES = [
   'Computer Fundamentals',
@@ -103,6 +105,11 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [restoringContent, setRestoringContent] = useState(false);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const isOwnerAdmin = user?.id === OWNER_ADMIN_ID;
 
   const [lStage, setLStage] = useState(1);
   const [lTitle, setLTitle] = useState('');
@@ -518,6 +525,37 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
     await loadAdminData();
   }
 
+
+  async function handleCreateAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isOwnerAdmin) return;
+    setCreatingAdmin(true);
+    setMsg(null);
+    try {
+      const result = await apiRequest<{
+        ok: boolean;
+        message: string;
+        admin: { name: string; email: string };
+      }>('/api/admin/admins', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newAdminName,
+          email: newAdminEmail,
+          password: newAdminPassword,
+        }),
+      });
+      setMsg(`Administrator account created for ${result.admin.name} (${result.admin.email}). They can now use Admin Login.`);
+      setNewAdminName('');
+      setNewAdminEmail('');
+      setNewAdminPassword('');
+      await loadAdminData();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Unable to create administrator.');
+    } finally {
+      setCreatingAdmin(false);
+    }
+  }
+
   async function handleCreateAnnouncement(e: React.FormEvent) {
     e.preventDefault();
     await apiRequest('/api/admin/announcements', {
@@ -581,6 +619,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
           { id: 'puzzles', label: 'Puzzles & CTF' },
           { id: 'exams', label: 'Exam Bank' },
           { id: 'users', label: 'Users & Ranks' },
+          ...(isOwnerAdmin ? [{ id: 'admins', label: 'Admin Access' }] : []),
           { id: 'announcements', label: 'Announcements' },
           { id: 'ai', label: 'AI Config' },
         ].map((t) => (
@@ -1543,7 +1582,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
                           >
                             +100 XP
                           </button>
-                          {u.id !== user.id && (
+                          {isOwnerAdmin && u.id !== user.id && (
                             <button
                               type="button"
                               onClick={() => handleUpdateUser(u.id, u.role === 'admin' ? 'student' : 'admin', u.xp)}
@@ -1557,6 +1596,71 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+
+          {tab === 'admins' && isOwnerAdmin && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <form onSubmit={handleCreateAdmin} className="lg:col-span-5 p-6 rounded-2xl cq-surface space-y-4">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5 text-[#00F5A0]" />
+                  <h2 className="text-base font-display font-bold text-[#F5F8FF]">Create Administrator</h2>
+                </div>
+                <p className="text-xs text-[#9AA9BE] leading-relaxed">
+                  Owner-only control. New administrators receive full admin-console access, but cannot create other administrators.
+                </p>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={newAdminName}
+                  onChange={(e) => setNewAdminName(e.target.value)}
+                  placeholder="Administrator full name"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#05080F] border border-slate-700 text-xs text-[#F5F8FF]"
+                />
+                <input
+                  type="email"
+                  required
+                  maxLength={160}
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  placeholder="Administrator email"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#05080F] border border-slate-700 text-xs text-[#F5F8FF]"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  autoComplete="new-password"
+                  value={newAdminPassword}
+                  onChange={(e) => setNewAdminPassword(e.target.value)}
+                  placeholder="Temporary password (12+ characters)"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#05080F] border border-slate-700 text-xs text-[#F5F8FF]"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingAdmin}
+                  className="w-full px-4 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] text-[#05080F] disabled:opacity-50 cursor-pointer"
+                >
+                  {creatingAdmin ? 'Creating Administrator...' : 'Create Admin Account'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 p-6 rounded-2xl cq-surface space-y-3">
+                <h2 className="text-base font-display font-bold text-[#F5F8FF]">Current Administrators</h2>
+                {data.users.filter((account) => account.role === 'admin').map((account) => (
+                  <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#05080F] border border-slate-800">
+                    <div>
+                      <p className="text-sm font-semibold text-[#F5F8FF]">{account.name}</p>
+                      <p className="text-xs text-[#9AA9BE]">{account.email}</p>
+                    </div>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#00F5A0]">
+                      {account.id === OWNER_ADMIN_ID ? 'Owner' : 'Administrator'}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
