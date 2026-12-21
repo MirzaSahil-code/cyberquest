@@ -107,6 +107,9 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [xpEditingUser, setXpEditingUser] = useState<{ id: string; name: string; xp: number } | null>(null);
+  const [xpInput, setXpInput] = useState('0');
+  const [savingXp, setSavingXp] = useState(false);
   const isOwnerAdmin = user?.id === OWNER_ADMIN_ID;
 
   const [lStage, setLStage] = useState(1);
@@ -544,14 +547,25 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
     await handleUserAction(uid, 'password', { password });
   }
 
-  async function handleChangeUserXp(account: { id: string; xp: number }) {
-    const value = window.prompt('Set this user\'s XP:', String(account.xp));
-    if (value === null) return;
-    if (!/^\d+$/.test(value.trim()) || Number(value.trim()) > 10000000) {
+  function openXpEditor(account: { id: string; name: string; xp: number }) {
+    setXpEditingUser(account);
+    setXpInput(String(account.xp));
+    setMsg(null);
+  }
+
+  async function saveUserXp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!xpEditingUser || !/^\d+$/.test(xpInput.trim()) || Number(xpInput.trim()) > 10000000) {
       setMsg('XP must be a whole number from 0 to 10,000,000.');
       return;
     }
-    await handleUserAction(account.id, 'xp', { xp: Number(value.trim()) });
+    setSavingXp(true);
+    try {
+      await handleUserAction(xpEditingUser.id, 'xp', { xp: Number(xpInput.trim()) });
+      setXpEditingUser(null);
+    } finally {
+      setSavingXp(false);
+    }
   }
 
   async function handleDeleteUser(account: { id: string; name: string }) {
@@ -1636,7 +1650,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
                               <div className="flex flex-wrap gap-1.5 max-w-[560px]">
                                 <button type="button" onClick={() => handleEditUser(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00CFFF]/50">Edit details</button>
                                 <button type="button" onClick={() => handleResetUserPassword(u.id)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00CFFF]/50">Reset password</button>
-                                <button type="button" onClick={() => handleChangeUserXp(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00F5A0]/50">Set XP</button>
+                                <button type="button" onClick={() => openXpEditor(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00F5A0]/50">Set XP</button>
                                 <button type="button" onClick={() => handleUserAction(u.id, u.isBlocked ? 'unblock' : 'block')} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-amber-500/40 text-amber-200">{u.isBlocked ? 'Unblock' : 'Block'}</button>
                                 <button type="button" onClick={() => handleUserAction(u.id, 'role', { role: u.role === 'admin' ? 'student' : 'admin' })} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700">{u.role === 'admin' ? 'Demote to student' : 'Promote to admin'}</button>
                                 <button type="button" onClick={() => handleResetUserProgress(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700">Reset progress</button>
@@ -1796,6 +1810,32 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
 
 
         </>
+      )}
+
+      {xpEditingUser && isOwnerAdmin && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !savingXp) setXpEditingUser(null); }}>
+          <form onSubmit={saveUserXp} className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0B1220] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-wider text-[#00CFFF]">Super Admin · User Control</p>
+                <h2 className="mt-1 text-lg font-bold text-[#F5F8FF]">Set User XP</h2>
+              </div>
+              <button type="button" disabled={savingXp} onClick={() => setXpEditingUser(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40" aria-label="Close XP editor">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-sm text-[#9AA9BE]">Editing XP for <span className="font-semibold text-white">{xpEditingUser.name}</span>.</p>
+            <label className="block space-y-2">
+              <span className="text-xs font-semibold text-slate-300">XP amount</span>
+              <input autoFocus type="number" min="0" max="10000000" step="1" required value={xpInput} onChange={(e) => setXpInput(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-[#05080F] px-4 py-3 text-base text-white outline-none focus:border-[#00CFFF]" />
+            </label>
+            <p className="text-[11px] text-slate-500">Enter a whole number between 0 and 10,000,000.</p>
+            <div className="flex gap-3 pt-1">
+              <button type="button" disabled={savingXp} onClick={() => setXpEditingUser(null)} className="flex-1 rounded-xl border border-slate-700 px-4 py-3 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={savingXp || !/^\d+$/.test(xpInput.trim()) || Number(xpInput.trim()) > 10000000} className="flex-1 rounded-xl bg-gradient-to-r from-[#00F5A0] to-[#00CFFF] px-4 py-3 text-sm font-bold text-[#05080F] disabled:cursor-not-allowed disabled:opacity-50">{savingXp ? 'Saving...' : 'Save XP'}</button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );
