@@ -1455,6 +1455,385 @@ export async function onRequest({ request, env }) {
       });
     }
 
+
+    // =========================================================
+    // MIGRATED STUDENT + ADMIN ROUTES
+    // =========================================================
+    const requireSignedIn = async () => {
+      const actor = await getUser(request, env);
+      return actor;
+    };
+    const updateActivityStreak = async (uid) => {
+      const row = await db.prepare("SELECT streak,last_active_date FROM users WHERE id = ?").bind(uid).first();
+      if (!row) return;
+      const today = new Date().toISOString().slice(0,10);
+      if (row.last_active_date === today) return;
+      const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
+      const next = row.last_active_date === yesterday ? Number(row.streak || 1)+1 : 1;
+      await db.prepare("UPDATE users SET streak = ?, last_active_date = ? WHERE id = ?").bind(next,today,uid).run();
+    };
+    const awardProgressXp = async (uid, extraXp) => {
+      const user = await db.prepare("SELECT earned_badges,streak FROM users WHERE id = ?").bind(uid).first();
+      if (!user) return [];
+      let badges = [];
+      try { badges = JSON.parse(user.earned_badges || "[]"); } catch {}
+      const owned = new Set(badges);
+      const [solves, lessonsDone, passed, solvedRows, published] = await Promise.all([
+        db.prepare("SELECT puzzle_id FROM puzzle_solves WHERE user_id = ?").bind(uid).all(),
+        db.prepare("SELECT lesson_id FROM lesson_completions WHERE user_id = ?").bind(uid).all(),
+        db.prepare("SELECT exam_id FROM exam_results WHERE user_id = ? AND passed = 1").bind(uid).all(),
+        db.prepare("SELECT p.category,p.is_ctf FROM puzzle_solves s JOIN puzzles p ON p.id=s.puzzle_id WHERE s.user_id=?").bind(uid).all(),
+        db.prepare("SELECT id FROM puzzles WHERE is_published=1").all()
+      ]);
+      const solvedCount=(solves.results||[]).length, lessonCount=(lessonsDone.results||[]).length;
+      const categories=(solvedRows.results||[]).map(x=>String(x.category||""));
+      const ctfCount=(solvedRows.results||[]).filter(x=>Number(x.is_ctf)===1).length;
+      const passedIds=(passed.results||[]).map(x=>String(x.exam_id));
+      const grants=[
+        ["badge-first-blood",solvedCount>=1,50],
+        ["badge-puzzle-explorer",solvedCount>=10,100],
+        ["badge-puzzle-veteran",solvedCount>=25,250],
+        ["badge-puzzle-master",solvedCount>=50,500],
+        ["badge-centurion",solvedCount>=100,1000],
+        ["badge-curriculum-initiate",lessonCount>=3,75],
+        ["badge-packet-hawk",categories.filter(x=>/network/i.test(x)).length>=2,120],
+        ["badge-appsec-guardian",categories.filter(x=>/web application security|web security/i.test(x)).length>=2,150],
+        ["badge-ctf-striker",ctfCount>=3,200],
+        ["badge-exam-scholar",passedIds.length>=1,200],
+        ["badge-streak-3",Number(user.streak||1)>=3,100],
+        ["badge-master-architect",passedIds.includes("exam-master-comprehensive"),500],
+        ["badge-category-master",(published.results||[]).length>=10 && solvedCount>=(published.results||[]).length,300]
+      ];
+      let bonus=0; const newly=[];
+      for (const [id,ok,xp] of grants) if (ok && !owned.has(id)) { owned.add(id); newly.push(id); bonus+=xp; }
+      const total=Number(extraXp||0)+bonus;
+      await db.prepare("UPDATE users SET xp=xp+?,weekly_xp=weekly_xp+?,earned_badges=? WHERE id=?")
+        .bind(total,total,JSON.stringify([...owned]),uid).run();
+      return newly;
+    };
+    const requireAdminActor = async () => {
+      const actor = await requireSignedIn();
+      if (!actor) return { error: json({error:"Authentication required. Please sign in."},401) };
+      if (actor.role !== "admin") return { error: json({error:"Administrator privileges required."},403) };
+      return { actor };
+    };
+
+    // Lesson completion and XP award
+    let routeMatch = path.match(/^\/api\/lessons\/([^/]+)\/complete$/);
+    if (method === "POST" && routeMatch) {
+      const actor=await requireSignedIn();
+      if (!actor) return json({error:"Authentication required. Please sign in."},401);
+      const lessonId=decodeURIComponent(routeMatch[1]);
+      const lesson=await db.prepare("SELECT id,xp_reward,estimated_minutes FROM lessons WHERE id=? AND is_published=1").bind(lessonId).first();
+      if (!lesson) return json({error:"Lesson not found."},404);
+      const existing=await db.prepare("SELECT lesson_id FROM lesson_completions WHERE user_id=? AND lesson_id=?").bind(actor.id,lessonId).first();
+      let xpAwarded=0, newBadges=[];
+      if (!existing) {
+        const now=new Date().toISOString();
+        await db.prepare("INSERT INTO lesson_completions(user_id,lesson_id,completed_at) VALUES(?,?,?)").bind(actor.id,lessonId,now).run();
+        await db.prepare("UPDATE users SET learning_minutes=learning_minutes+? WHERE id=?").bind(Number(lesson.estimated_minutes||30),actor.id).run();
+        await updateActivityStreak(actor.id);
+        xpAwarded=Number(lesson.xp_reward||100);
+        newBadges=await awardProgressXp(actor.id,xpAwarded);
+      }
+      return json({alreadyCompleted:Boolean(existing),xpAwarded,newBadges,user:await profile(db,actor.id)});
+    }
+
+    // Progressive puzzle hints
+    routeMatch=path.match(/^\/api\/puzzles\/([^/]+)\/hint$/);
+    if (method==="POST" && routeMatch) {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const puzzleId=decodeURIComponent(routeMatch[1]);
+      const puzzle=await db.prepare("SELECT id,difficulty,hints_json,xp_reward FROM puzzles WHERE id=? AND is_published=1").bind(puzzleId).first();
+      if(!puzzle) return json({error:"Challenge not found."},404);
+      const account=await db.prepare("SELECT xp,role FROM users WHERE id=?").bind(actor.id).first();
+      if(!isPuzzleUnlocked(Number(account?.xp||0),account?.role,puzzle.difficulty))
+        return json({error:"This "+puzzle.difficulty+" challenge unlocks at "+getRequiredXpForPuzzle(puzzle.difficulty)+" XP."},403);
+      const hints=safeParse(puzzle.hints_json,[]);
+      const old=await db.prepare("SELECT hints_revealed FROM puzzle_hints_used WHERE user_id=? AND puzzle_id=?").bind(actor.id,puzzleId).first();
+      const next=Math.min(hints.length,Number(old?.hints_revealed||0)+1);
+      await db.prepare("INSERT INTO puzzle_hints_used(user_id,puzzle_id,hints_revealed,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,puzzle_id) DO UPDATE SET hints_revealed=excluded.hints_revealed,updated_at=excluded.updated_at")
+        .bind(actor.id,puzzleId,next,new Date().toISOString()).run();
+      return json({hintsRevealed:next,hints:hints.slice(0,next),adjustedXpReward:computeAdjustedXp(Number(puzzle.xp_reward||100),next)});
+    }
+
+    // Puzzle answer verification
+    routeMatch=path.match(/^\/api\/puzzles\/([^/]+)\/verify$/);
+    if(method==="POST" && routeMatch) {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const puzzleId=decodeURIComponent(routeMatch[1]);
+      const answer=clean((await request.json()).answer,500);
+      if(!answer) return json({error:"Please submit an answer before verifying."},400);
+      const body=await request.clone().json().catch(()=>({}));
+      const puzzle=await db.prepare("SELECT * FROM puzzles WHERE id=? AND is_published=1").bind(puzzleId).first();
+      if(!puzzle) return json({error:"Challenge not found."},404);
+      const account=await db.prepare("SELECT xp,role FROM users WHERE id=?").bind(actor.id).first();
+      if(!isPuzzleUnlocked(Number(account?.xp||0),account?.role,puzzle.difficulty))
+        return json({error:"Locked tier: earn "+getRequiredXpForPuzzle(puzzle.difficulty)+" XP to unlock "+puzzle.difficulty+" challenges."},403);
+      const accepted=safeParse(puzzle.accepted_answers_json,[]);
+      const correct=accepted.some(x=>String(x).trim().toLowerCase()===answer.trim().toLowerCase());
+      const hint=await db.prepare("SELECT hints_revealed FROM puzzle_hints_used WHERE user_id=? AND puzzle_id=?").bind(actor.id,puzzleId).first();
+      const hintsUsed=Number(hint?.hints_revealed||0);
+      const elapsed=Math.max(0,Math.min(7200,Math.round(Number(body.elapsedSeconds||0))));
+      await db.prepare("UPDATE users SET total_attempts=total_attempts+1,correct_attempts=correct_attempts+?,learning_minutes=learning_minutes+5 WHERE id=?").bind(correct?1:0,actor.id).run();
+      const now=new Date().toISOString();
+      if(!correct) {
+        await db.prepare("INSERT INTO puzzle_attempts(id,user_id,puzzle_id,is_correct,hints_used,xp_awarded,elapsed_seconds,created_at) VALUES(?,?,?,0,?,0,?,?)")
+          .bind("att_"+crypto.randomUUID().slice(0,12),actor.id,puzzleId,hintsUsed,elapsed,now).run();
+        return json({correct:false,feedback:"Not quite right. Review the challenge objective or reveal the next progressive hint.",user:await profile(db,actor.id)});
+      }
+      const already=await db.prepare("SELECT puzzle_id FROM puzzle_solves WHERE user_id=? AND puzzle_id=?").bind(actor.id,puzzleId).first();
+      let xpAwarded=0,newBadges=[];
+      if(!already) {
+        await db.prepare("INSERT INTO puzzle_solves(user_id,puzzle_id,solved_at) VALUES(?,?,?)").bind(actor.id,puzzleId,now).run();
+        await db.prepare("UPDATE puzzles SET solve_count=solve_count+1 WHERE id=?").bind(puzzleId).run();
+        await updateActivityStreak(actor.id);
+        xpAwarded=computeAdjustedXp(Number(puzzle.xp_reward||100),hintsUsed);
+        newBadges=await awardProgressXp(actor.id,xpAwarded);
+      }
+      await db.prepare("INSERT INTO puzzle_attempts(id,user_id,puzzle_id,is_correct,hints_used,xp_awarded,elapsed_seconds,created_at) VALUES(?,?,?,1,?,?,?,?)")
+        .bind("att_"+crypto.randomUUID().slice(0,12),actor.id,puzzleId,hintsUsed,xpAwarded,elapsed,now).run();
+      return json({correct:true,alreadySolved:Boolean(already),xpAwarded,hintsUsed,newBadges,solutionExplanation:String(puzzle.solution_explanation||""),stepByStepSolution:safeParse(puzzle.step_by_step_json,[]),relatedLessonId:puzzle.related_lesson_id||undefined,nextPuzzleId:puzzle.next_puzzle_id||undefined,feedback:already?"Verified! You already earned XP for this challenge.": "Challenge verified! +"+xpAwarded+" XP awarded.",user:await profile(db,actor.id)});
+    }
+
+    // Reveal a puzzle solution after its XP tier is unlocked
+    routeMatch=path.match(/^\/api\/puzzles\/([^/]+)\/reveal-solution$/);
+    if(method==="POST" && routeMatch) {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const puzzle=await db.prepare("SELECT difficulty,solution_explanation,step_by_step_json FROM puzzles WHERE id=?").bind(decodeURIComponent(routeMatch[1])).first();
+      if(!puzzle) return json({error:"Challenge not found."},404);
+      const account=await db.prepare("SELECT xp,role FROM users WHERE id=?").bind(actor.id).first();
+      if(!isPuzzleUnlocked(Number(account?.xp||0),account?.role,puzzle.difficulty)) return json({error:"Unlock this difficulty tier first before viewing its walkthrough."},403);
+      return json({solutionExplanation:puzzle.solution_explanation,stepByStepSolution:safeParse(puzzle.step_by_step_json,[])});
+    }
+
+    // Practical lab status and verification
+    if(method==="GET" && path==="/api/labs/status") {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const rows=await db.prepare("SELECT lab_id,xp_awarded,completed_at FROM lab_completions WHERE user_id=?").bind(actor.id).all();
+      return json({completions:rows.results||[]});
+    }
+    routeMatch=path.match(/^\/api\/labs\/([^/]+)\/verify$/);
+    if(method==="POST" && routeMatch) {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const labId=decodeURIComponent(routeMatch[1]);
+      const specs={
+        "lab-linux-terminal":{answers:["CYBERQUEST{env_secret_audit_402}","env_secret_audit_402"],xp:120,explanation:"You located the misconfigured .env.bak service credential artifact in the lab environment."},
+        "lab-packet-inspector":{answers:["203.0.113.99","198.51.100.42:8443"],xp:130,explanation:"The packet evidence exposed the suspicious outbound destination."},
+        "lab-web-sqli":{answers:["' OR 1=1 --","' or 1=1 --","' OR '1'='1' --"],xp:140,explanation:"You identified the unsafe query predicate and its security impact."},
+        "lab-forensics-ioc":{answers:["4d5a9000","mz","185.220.101.45"],xp:150,explanation:"You identified the executable magic header and suspicious outbound indicator."}
+      };
+      const spec=specs[labId];
+      if(!spec) return json({error:"Lab module not found."},404);
+      const body=await request.json();
+      const answer=clean(body.answer,200).toLowerCase();
+      if(!answer) return json({error:"Enter the lab finding or flag to verify."},400);
+      if(!spec.answers.some(x=>x.toLowerCase()===answer)) return json({correct:false,feedback:"Finding does not match the expected lab evidence. Inspect the lab artifacts again."});
+      const exists=await db.prepare("SELECT lab_id FROM lab_completions WHERE user_id=? AND lab_id=?").bind(actor.id,labId).first();
+      let xpAwarded=0,newBadges=[];
+      if(!exists) {
+        await db.prepare("INSERT INTO lab_completions(user_id,lab_id,xp_awarded,completed_at) VALUES(?,?,?,?)").bind(actor.id,labId,spec.xp,new Date().toISOString()).run();
+        await db.prepare("UPDATE users SET learning_minutes=learning_minutes+15 WHERE id=?").bind(actor.id).run();
+        await updateActivityStreak(actor.id);
+        xpAwarded=spec.xp;
+        newBadges=await awardProgressXp(actor.id,xpAwarded);
+      }
+      return json({correct:true,alreadyCompleted:Boolean(exists),xpAwarded,newBadges,explanation:spec.explanation,user:await profile(db,actor.id)});
+    }
+
+    // Exam submission and score persistence
+    routeMatch=path.match(/^\/api\/exams\/([^/]+)\/submit$/);
+    if(method==="POST" && routeMatch) {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const examId=decodeURIComponent(routeMatch[1]);
+      const exam=await db.prepare("SELECT * FROM exams WHERE id=? AND is_published=1").bind(examId).first();
+      if(!exam) return json({error:"Examination not found."},404);
+      const body=await request.json();
+      const answers=body.answers && typeof body.answers==="object" ? body.answers : {};
+      const questions=safeParse(exam.questions_json,[]);
+      let correctCount=0;
+      const feedback=questions.map(q=>{
+        const selectedIndex=typeof answers[q.id]==="number"?answers[q.id]:-1;
+        const isCorrect=selectedIndex===Number(q.correctIndex);
+        if(isCorrect) correctCount++;
+        return {questionId:q.id,prompt:q.prompt,selectedIndex,correctIndex:q.correctIndex,isCorrect,explanation:q.explanation};
+      });
+      const total=questions.length||1;
+      const score=Math.round(correctCount/total*100);
+      const passed=score>=Number(exam.passing_score_percent);
+      const prior=await db.prepare("SELECT id FROM exam_results WHERE user_id=? AND exam_id=? AND passed=1").bind(actor.id,examId).first();
+      const xpAwarded=passed&&!prior?Number(exam.xp_reward||200):0;
+      const id="res_"+crypto.randomUUID().slice(0,12), now=new Date().toISOString();
+      const duration=Math.max(1,Math.min(7200,Number(body.durationSeconds||60)));
+      await db.prepare("INSERT INTO exam_results(id,exam_id,exam_title,user_id,score_percent,correct_count,total_questions,passed,xp_awarded,duration_seconds,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(id,examId,String(exam.title),actor.id,score,correctCount,total,passed?1:0,xpAwarded,duration,now).run();
+      await db.prepare("UPDATE users SET total_attempts=total_attempts+?,correct_attempts=correct_attempts+?,learning_minutes=learning_minutes+? WHERE id=?")
+        .bind(total,correctCount,Math.max(1,Math.round(duration/60)),actor.id).run();
+      await updateActivityStreak(actor.id);
+      const newBadges=await awardProgressXp(actor.id,xpAwarded);
+      const result={id,examId,examTitle:String(exam.title),userId:actor.id,scorePercent:score,correctCount,totalQuestions:total,passed,xpAwarded,durationSeconds:duration,createdAt:now,feedback};
+      return json({result,newBadges,user:await profile(db,actor.id)});
+    }
+
+    // Private study notes
+    if(method==="GET" && path==="/api/notes") {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const rows=await db.prepare("SELECT * FROM notes WHERE user_id=? ORDER BY updated_at DESC LIMIT 100").bind(actor.id).all();
+      return json({notes:(rows.results||[]).map(n=>({id:String(n.id),userId:String(n.user_id),topicId:n.topic_id?String(n.topic_id):undefined,title:String(n.title),content:String(n.content),updatedAt:String(n.updated_at)}))});
+    }
+    if(method==="POST" && path==="/api/notes") {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const body=await request.json();
+      const title=clean(body.title,140), content=clean(body.content,8000);
+      const topicId=body.topicId && /^[A-Za-z0-9_-]+$/.test(String(body.topicId))?String(body.topicId):null;
+      if(!title||!content) return json({error:"Note title and content are required."},400);
+      const id="note_"+crypto.randomUUID().slice(0,12),now=new Date().toISOString();
+      await db.prepare("INSERT INTO notes(id,user_id,topic_id,title,content,updated_at) VALUES(?,?,?,?,?,?)").bind(id,actor.id,topicId,title,content,now).run();
+      return json({note:{id,userId:actor.id,topicId:topicId||undefined,title,content,updatedAt:now}},201);
+    }
+    routeMatch=path.match(/^\/api\/notes\/([^/]+)$/);
+    if(method==="DELETE" && routeMatch) {
+      const actor=await requireSignedIn();
+      if(!actor) return json({error:"Authentication required. Please sign in."},401);
+      const result=await db.prepare("DELETE FROM notes WHERE id=? AND user_id=?").bind(decodeURIComponent(routeMatch[1]),actor.id).run();
+      if(!result.meta?.changes) return json({error:"Note not found."},404);
+      return json({deleted:true});
+    }
+
+    // Public student leaderboard
+    if(method==="GET" && path==="/api/leaderboard") {
+      const rows=await db.prepare("SELECT u.id,u.name,u.handle,u.xp,u.weekly_xp,u.streak,u.total_attempts,u.correct_attempts,(SELECT COUNT(*) FROM puzzle_solves ps WHERE ps.user_id=u.id) AS solved_count FROM users u WHERE u.role='student' ORDER BY u.xp DESC LIMIT 50").all();
+      const entries=(rows.results||[]).map(r=>{
+        const xp=Number(r.xp||0),level=Math.max(1,Math.floor(Math.sqrt(xp/100))+1);
+        let rankTitle="Zero-Day Initiate";
+        if(level>=15) rankTitle="Principal Security Architect"; else if(level>=11) rankTitle="Master Cyber Operator"; else if(level>=8) rankTitle="Senior Threat Researcher"; else if(level>=5) rankTitle="Penetration Specialist"; else if(level>=3) rankTitle="Security Analyst"; else if(level>=2) rankTitle="Network Apprentice";
+        const attempts=Number(r.total_attempts||0);
+        return {id:String(r.id),name:String(r.name),handle:String(r.handle||""),xp,weeklyXp:Number(r.weekly_xp||0),level,rankTitle,streak:Number(r.streak||1),solvedCount:Number(r.solved_count||0),accuracyRate:attempts?Math.round(Number(r.correct_attempts||0)/attempts*100):100};
+      });
+      return json({entries});
+    }
+
+    // Admin stage editor
+    routeMatch=path.match(/^\/api\/admin\/stages\/([^/]+)$/);
+    if(method==="PUT" && routeMatch) {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const body=await request.json(),id=decodeURIComponent(routeMatch[1]);
+      const title=clean(body.title,120),subtitle=clean(body.subtitle,160),description=clean(body.description,1000);
+      if(!title||!subtitle||!description) return json({error:"Stage title, subtitle and description are required."},400);
+      await db.prepare("UPDATE stages SET title=?,subtitle=?,description=?,required_xp_to_unlock=?,is_published=? WHERE id=?")
+        .bind(title,subtitle,description,Math.max(0,Number(body.requiredXpToUnlock||0)),body.isPublished===false?0:1,id).run();
+      return json({updated:true});
+    }
+
+    // Admin lesson creation/deletion
+    if(method==="POST" && path==="/api/admin/lessons") {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const body=await request.json(),stageOrder=Math.max(1,Math.min(10,Number(body.stageOrder||1)));
+      const title=clean(body.title,180),summary=clean(body.summary,500),difficulty=clean(body.difficulty,30)||"Beginner";
+      if(!title||!summary) return json({error:"Lesson title and summary are required."},400);
+      const id="les_"+crypto.randomUUID().slice(0,10),slug=title.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,40)+"-"+id.slice(-4),now=new Date().toISOString();
+      const xp=Math.max(20,Math.min(1000,Number(body.xpReward||120))),minutes=Math.max(10,Math.min(180,Number(body.estimatedMinutes||35)));
+      const introduction=clean(body.introduction,4000)||summary,technical=clean(body.technicalExplanation,6000)||summary;
+      const lesson={id,stageId:"stage-"+stageOrder,stageOrder,slug,title,summary,estimatedMinutes:minutes,xpReward:xp,difficulty,introduction,terminology:Array.isArray(body.terminology)?body.terminology:[{term:title,definition:summary}],importance:clean(body.importance,2000)||"Essential competency for cybersecurity engineering.",howItWorksInternally:clean(body.howItWorksInternally,4000)||technical,technicalExplanation:technical,realWorldExamples:Array.isArray(body.realWorldExamples)?body.realWorldExamples:[{title:"Security case",scenario:summary,impact:"Demonstrates the importance of defense in depth."}],diagramSpec:{type:"flow",caption:title+" Architecture Flow",nodes:[{label:"Input & telemetry",detail:"Ingress boundary"},{label:"Core mechanism",detail:summary},{label:"Security control",detail:"Validation and monitoring"}]},practicalDemonstrations:[{title:"Hands-on verification",codeOrOutput:clean(body.demoCode,2000)||"echo Verify security controls",walkthrough:"Review the output carefully."}],commandsAndTools:Array.isArray(body.commandsAndTools)?body.commandsAndTools:[],exercises:[],commonMistakes:[],interviewQuestions:[{question:"Explain "+title,answer:technical,difficulty}],isPublished:true};
+      await db.prepare("INSERT INTO lessons(id,stage_id,stage_order,slug,title,summary,estimated_minutes,xp_reward,difficulty,content_json,is_published,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)")
+        .bind(id,lesson.stageId,stageOrder,slug,title,summary,minutes,xp,difficulty,JSON.stringify(lesson),now).run();
+      return json({lesson},201);
+    }
+    routeMatch=path.match(/^\/api\/admin\/lessons\/([^/]+)$/);
+    if(method==="DELETE" && routeMatch) {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      await db.prepare("DELETE FROM lessons WHERE id=?").bind(decodeURIComponent(routeMatch[1])).run();
+      return json({deleted:true});
+    }
+
+    // Admin puzzle export and import
+    if(method==="GET" && path==="/api/admin/puzzles/export") {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const rows=await db.prepare("SELECT * FROM puzzles ORDER BY stage_order,code").all();
+      const puzzles=(rows.results||[]).map(p=>({id:p.id,code:p.code,topic:p.topic,subtopic:p.subtopic,stageOrder:Number(p.stage_order),difficulty:p.difficulty,category:p.category,challengeType:p.challenge_type,title:p.title,description:p.description,learningObjective:p.learning_objective,estimatedMinutes:Number(p.estimated_minutes||10),artifact:p.artifact||undefined,options:safeParse(p.options_json,null),inputPlaceholder:p.input_placeholder||undefined,hints:safeParse(p.hints_json,[]),acceptedAnswers:safeParse(p.accepted_answers_json,[]),solutionExplanation:p.solution_explanation,stepByStepSolution:safeParse(p.step_by_step_json,[]),xpReward:Number(p.xp_reward),isCtf:Boolean(p.is_ctf),isDaily:Boolean(p.is_daily),isWeekly:Boolean(p.is_weekly),isTimed:Boolean(p.is_timed),relatedLessonId:p.related_lesson_id||undefined,nextPuzzleId:p.next_puzzle_id||undefined,isPublished:Boolean(p.is_published)}));
+      return json({exportedAt:new Date().toISOString(),count:puzzles.length,puzzles});
+    }
+    if(method==="POST" && path==="/api/admin/puzzles/import") {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const body=await request.json(),items=Array.isArray(body.puzzles)?body.puzzles:Array.isArray(body)?body:null;
+      if(!items||items.length<1||items.length>200) return json({error:"Provide a JSON array of 1 to 200 puzzle objects."},400);
+      let imported=0,updated=0,skipped=0;
+      for(const p of items) {
+        if(!p||typeof p!=="object"||!clean(p.title,160)||!clean(p.description,2500)||!Array.isArray(p.acceptedAnswers)||!p.acceptedAnswers.length||!Array.isArray(p.hints)||p.hints.length<3){skipped++;continue;}
+        const id=p.id&&/^[A-Za-z0-9_-]+$/.test(String(p.id))?String(p.id):"puz_"+crypto.randomUUID().slice(0,10);
+        const exists=await db.prepare("SELECT id FROM puzzles WHERE id=?").bind(id).first();
+        const stage=Math.max(1,Math.min(10,Number(p.stageOrder||1))),category=clean(p.category,60)||"Computer Fundamentals",difficulty=clean(p.difficulty,30)||"Intermediate";
+        const vals=[clean(p.code,32)||("CQ-IMP-"+id.slice(-6)),clean(p.topic,80)||category,clean(p.subtopic,80)||"Imported",stage,difficulty,category,clean(p.challengeType,60)||"Multiple choice",clean(p.title,160),clean(p.description,2500),clean(p.learningObjective,400)||"Analyze a security scenario.",Math.max(2,Math.min(120,Number(p.estimatedMinutes||10))),p.artifact?clean(p.artifact,4000):null,p.options?JSON.stringify(p.options):null,clean(p.inputPlaceholder,120)||"Enter your answer",JSON.stringify(p.hints.slice(0,3)),JSON.stringify(p.acceptedAnswers),clean(p.solutionExplanation,2500)||"Review the accepted answer.",JSON.stringify(p.stepByStepSolution||[]),Math.max(25,Math.min(1000,Number(p.xpReward||100))),p.isCtf?1:0,p.isDaily?1:0,p.isWeekly?1:0,p.isTimed?1:0,p.relatedLessonId||"les-1-arch",p.nextPuzzleId||null,p.isPublished===false?0:1,new Date().toISOString()];
+        if(exists) {
+          await db.prepare("UPDATE puzzles SET code=?,topic=?,subtopic=?,stage_order=?,difficulty=?,category=?,challenge_type=?,title=?,description=?,learning_objective=?,estimated_minutes=?,artifact=?,options_json=?,input_placeholder=?,hints_json=?,accepted_answers_json=?,solution_explanation=?,step_by_step_json=?,xp_reward=?,is_ctf=?,is_daily=?,is_weekly=?,is_timed=?,related_lesson_id=?,next_puzzle_id=?,is_published=?,updated_at=? WHERE id=?")
+            .bind(...vals,id).run(); updated++;
+        } else {
+          await db.prepare("INSERT INTO puzzles(id,code,topic,subtopic,stage_order,difficulty,category,challenge_type,title,description,learning_objective,estimated_minutes,artifact,options_json,input_placeholder,hints_json,accepted_answers_json,solution_explanation,step_by_step_json,xp_reward,is_ctf,is_daily,is_weekly,is_timed,related_lesson_id,next_puzzle_id,is_published,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(id,...vals).run(); imported++;
+        }
+      }
+      return json({imported,updated,skipped});
+    }
+    routeMatch=path.match(/^\/api\/admin\/puzzles\/([^/]+)$/);
+    if((method==="PUT"||method==="DELETE") && routeMatch) {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const id=decodeURIComponent(routeMatch[1]);
+      if(method==="DELETE"){await db.prepare("DELETE FROM puzzles WHERE id=?").bind(id).run();return json({deleted:true});}
+      const body=await request.json(),old=await db.prepare("SELECT * FROM puzzles WHERE id=?").bind(id).first();
+      if(!old)return json({error:"Puzzle not found."},404);
+      const hints=Array.isArray(body.hints)&&body.hints.length>=3?JSON.stringify(body.hints.slice(0,3)):old.hints_json;
+      const accepted=Array.isArray(body.acceptedAnswers)&&body.acceptedAnswers.length?JSON.stringify(body.acceptedAnswers):old.accepted_answers_json;
+      await db.prepare("UPDATE puzzles SET title=?,description=?,learning_objective=?,category=?,topic=?,difficulty=?,challenge_type=?,stage_order=?,estimated_minutes=?,xp_reward=?,artifact=?,hints_json=?,accepted_answers_json=?,solution_explanation=?,step_by_step_json=?,related_lesson_id=?,next_puzzle_id=?,is_ctf=?,is_daily=?,is_weekly=?,is_timed=?,is_published=?,updated_at=? WHERE id=?")
+        .bind(clean(body.title,160)||old.title,clean(body.description,2500)||old.description,clean(body.learningObjective,400)||old.learning_objective,clean(body.category,60)||old.category,clean(body.category,60)||old.topic,clean(body.difficulty,30)||old.difficulty,clean(body.challengeType,60)||old.challenge_type,Math.max(1,Math.min(10,Number(body.stageOrder??old.stage_order))),Math.max(2,Math.min(120,Number(body.estimatedMinutes??old.estimated_minutes))),Math.max(25,Math.min(1000,Number(body.xpReward??old.xp_reward))),body.artifact!==undefined?clean(body.artifact,4000):old.artifact,hints,accepted,clean(body.solutionExplanation,2500)||old.solution_explanation,Array.isArray(body.stepByStepSolution)?JSON.stringify(body.stepByStepSolution):old.step_by_step_json,body.relatedLessonId??old.related_lesson_id,body.nextPuzzleId??old.next_puzzle_id,body.isCtf===undefined?old.is_ctf:(body.isCtf?1:0),body.isDaily===undefined?old.is_daily:(body.isDaily?1:0),body.isWeekly===undefined?old.is_weekly:(body.isWeekly?1:0),body.isTimed===undefined?old.is_timed:(body.isTimed?1:0),body.isPublished===undefined?old.is_published:(body.isPublished?1:0),new Date().toISOString(),id).run();
+      return json({updated:true,id});
+    }
+    if(method==="POST" && path==="/api/admin/puzzles") {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const body=await request.json(),title=clean(body.title,160),description=clean(body.description,2500);
+      const accepted=Array.isArray(body.acceptedAnswers)?body.acceptedAnswers.map(x=>clean(x,300)).filter(Boolean):[];
+      if(!title||!description||!accepted.length)return json({error:"Puzzle title, description and accepted answer are required."},400);
+      const id="puz_"+crypto.randomUUID().slice(0,10),code="CQ-"+id.slice(-6).toUpperCase(),category=clean(body.category,60)||"Computer Fundamentals",now=new Date().toISOString();
+      await db.prepare("INSERT INTO puzzles(id,code,topic,subtopic,stage_order,difficulty,category,challenge_type,title,description,learning_objective,estimated_minutes,artifact,terminal_sim_json,options_json,input_placeholder,hints_json,accepted_answers_json,solution_explanation,step_by_step_json,xp_reward,is_ctf,is_daily,is_weekly,is_timed,related_ids_json,related_lesson_id,next_puzzle_id,solve_count,is_published,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,'[]',?,?,0,?,?)")
+        .bind(id,code,category,clean(body.subtopic,80)||"Custom Lab",Math.max(1,Math.min(10,Number(body.stageOrder||1))),clean(body.difficulty,30)||"Intermediate",category,clean(body.challengeType,60)||"Multiple choice",title,description,clean(body.learningObjective,400)||"Apply cybersecurity analysis.",Math.max(2,Math.min(120,Number(body.estimatedMinutes||10))),clean(body.artifact,4000)||null,body.options?JSON.stringify(body.options):null,clean(body.inputPlaceholder,120)||"Enter your answer",JSON.stringify(Array.isArray(body.hints)?body.hints.slice(0,3):["Review the evidence.","Check the expected behavior.","Validate your conclusion."]),JSON.stringify(accepted),clean(body.solutionExplanation,2500)||"Verified solution.",JSON.stringify(body.stepByStepSolution||[]),Math.max(25,Math.min(1000,Number(body.xpReward||100))),body.isCtf?1:0,body.isDaily?1:0,body.isWeekly?1:0,body.isTimed?1:0,body.relatedLessonId||"les-1-arch",body.nextPuzzleId||null,body.isPublished===false?0:1,now).run();
+      return json({id,code},201);
+    }
+
+    // Admin exam question and announcements
+    routeMatch=path.match(/^\/api\/admin\/exams\/([^/]+)\/questions$/);
+    if(method==="POST" && routeMatch) {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const id=decodeURIComponent(routeMatch[1]),exam=await db.prepare("SELECT questions_json FROM exams WHERE id=?").bind(id).first();
+      if(!exam)return json({error:"Exam not found."},404);
+      const body=await request.json(),prompt=clean(body.prompt,600),options=Array.isArray(body.options)?body.options.map(x=>clean(x,250)).filter(Boolean):[],correct=Number(body.correctIndex||0);
+      if(!prompt||options.length<2||correct<0||correct>=options.length)return json({error:"Valid question prompt, at least 2 options and a valid correct index are required."},400);
+      const questions=safeParse(exam.questions_json,[]),question={id:"q_"+crypto.randomUUID().slice(0,8),prompt,options,correctIndex:correct,difficulty:clean(body.difficulty,30)||"Intermediate",topicTag:clean(body.topicTag,80)||"Cybersecurity",explanation:clean(body.explanation,1000)||"Review the corresponding lesson."};
+      questions.push(question);
+      await db.prepare("UPDATE exams SET questions_json=? WHERE id=?").bind(JSON.stringify(questions),id).run();
+      return json({question},201);
+    }
+    if(method==="POST" && path==="/api/admin/announcements") {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      const body=await request.json(),title=clean(body.title,140),message=clean(body.body,1000),category=["Curriculum","Competition","Platform"].includes(body.category)?body.category:"Platform";
+      if(!title||!message)return json({error:"Announcement title and body are required."},400);
+      const id="ann_"+crypto.randomUUID().slice(0,10),now=new Date().toISOString();
+      await db.prepare("INSERT INTO announcements(id,title,body,category,created_at,is_active) VALUES(?,?,?,?,?,1)").bind(id,title,message,category,now).run();
+      return json({id,title,body:message,category,createdAt:now,isActive:true},201);
+    }
+    routeMatch=path.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+    if(method==="DELETE" && routeMatch) {
+      const auth=await requireAdminActor(); if(auth.error) return auth.error;
+      await db.prepare("DELETE FROM announcements WHERE id=?").bind(decodeURIComponent(routeMatch[1])).run();
+      return json({deleted:true});
+    }
+
     return json({
       error: "This API route has not been migrated yet.",
       path,
