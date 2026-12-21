@@ -514,6 +514,63 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
     await loadAdminData();
   }
 
+  async function handleUserAction(uid: string, action: string, payload: Record<string, unknown> = {}) {
+    if (!isOwnerAdmin || uid === OWNER_ADMIN_ID) return;
+    try {
+      await apiRequest(`/api/admin/users/${uid}`, {
+        method: 'PUT',
+        body: JSON.stringify({ action, ...payload }),
+      });
+      setMsg('User account updated successfully.');
+      await loadAdminData();
+      onDataChanged();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Unable to update user account.');
+    }
+  }
+
+  async function handleEditUser(account: { id: string; name: string; email: string }) {
+    const name = window.prompt('Update user name:', account.name);
+    if (name === null) return;
+    const email = window.prompt('Update user email:', account.email);
+    if (email === null) return;
+    await handleUserAction(account.id, 'edit', { name, email });
+  }
+
+  async function handleResetUserPassword(uid: string) {
+    const password = window.prompt('Enter a new password (minimum 12 characters). Do not reuse your own password:');
+    if (password === null) return;
+    await handleUserAction(uid, 'password', { password });
+  }
+
+  async function handleChangeUserXp(account: { id: string; xp: number }) {
+    const value = window.prompt('Set this user\'s XP:', String(account.xp));
+    if (value === null) return;
+    if (!/^\\d+$/.test(value.trim())) {
+      setMsg('XP must be a whole number from 0 to 10,000,000.');
+      return;
+    }
+    await handleUserAction(account.id, 'xp', { xp: Number(value) });
+  }
+
+  async function handleDeleteUser(account: { id: string; name: string }) {
+    if (!isOwnerAdmin || account.id === OWNER_ADMIN_ID) return;
+    if (!window.confirm(`Permanently delete ${account.name}'s account and all associated learning records? This cannot be undone.`)) return;
+    try {
+      await apiRequest(`/api/admin/users/${account.id}`, { method: 'DELETE' });
+      setMsg(`Deleted ${account.name}'s account and associated records.`);
+      await loadAdminData();
+      onDataChanged();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Unable to delete user.');
+    }
+  }
+
+  async function handleResetUserProgress(account: { id: string; name: string }) {
+    if (!window.confirm(`Reset all XP, lessons, puzzle solves, exams, labs, notes? Notes will be preserved; only learning progress and results are cleared for ${account.name}.`)) return;
+    await handleUserAction(account.id, 'progress-reset');
+  }
+
 
 
   async function handleRevokeAdmin(account: { id: string; name: string; xp: number }) {
@@ -1540,49 +1597,57 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
 
           {tab === 'users' && (
             <div className="p-6 rounded-2xl cq-surface space-y-4">
-              <h2 className="text-base font-display font-bold text-[#F5F8FF]">
-                Registered Accounts ({data.users.length})
-              </h2>
+              <div>
+                <h2 className="text-base font-display font-bold text-[#F5F8FF]">
+                  User Control Center ({data.users.length})
+                </h2>
+                <p className="text-xs text-[#9AA9BE] mt-1">All account controls below are available only to the Super Admin. The owner account is protected.</p>
+              </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-xs min-w-[900px]">
                   <thead className="text-[#9AA9BE] border-b border-slate-800">
                     <tr>
-                      <th className="py-2 pr-4">Name</th>
-                      <th className="py-2 pr-4">Email</th>
+                      <th className="py-2 pr-4">Name / Email</th>
                       <th className="py-2 pr-4">Role</th>
+                      <th className="py-2 pr-4">Status</th>
                       <th className="py-2 pr-4">XP</th>
-                      <th className="py-2">Actions</th>
+                      <th className="py-2">Super Admin Controls</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {data.users.map((u) => (
-                      <tr key={u.id} className="text-slate-300">
-                        <td className="py-2.5 pr-4 font-medium text-[#F5F8FF]">{u.name}</td>
-                        <td className="py-2.5 pr-4">{u.email}</td>
-                        <td className="py-2.5 pr-4 font-mono">{u.role}</td>
-                        <td className="py-2.5 pr-4 font-mono tabular-nums">{u.xp}</td>
-                        <td className="py-2.5 flex items-center gap-2">
-                          {isOwnerAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateUser(u.id, u.role, u.xp + 100)}
-                              className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00F5A0]/50 text-xs cursor-pointer"
-                            >
-                              +100 XP
-                            </button>
-                          )}
-                          {isOwnerAdmin && u.id !== user.id && (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateUser(u.id, u.role === 'admin' ? 'student' : 'admin', u.xp)}
-                              className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00CFFF]/50 text-xs cursor-pointer"
-                            >
-                              Toggle Role
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {data.users.map((u) => {
+                      const protectedAccount = u.id === OWNER_ADMIN_ID;
+                      return (
+                        <tr key={u.id} className="text-slate-300 align-top">
+                          <td className="py-3 pr-4">
+                            <p className="font-medium text-[#F5F8FF]">{u.name}</p>
+                            <p className="text-[#9AA9BE] mt-1">{u.email}</p>
+                          </td>
+                          <td className="py-3 pr-4 font-mono">{protectedAccount ? 'SUPER ADMIN' : u.role}</td>
+                          <td className="py-3 pr-4">
+                            <span className={u.isBlocked ? 'text-red-300' : 'text-emerald-300'}>
+                              {u.isBlocked ? 'Blocked' : 'Active'}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 font-mono tabular-nums">{u.xp}</td>
+                          <td className="py-3">
+                            {isOwnerAdmin && !protectedAccount ? (
+                              <div className="flex flex-wrap gap-1.5 max-w-[560px]">
+                                <button type="button" onClick={() => handleEditUser(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00CFFF]/50">Edit details</button>
+                                <button type="button" onClick={() => handleResetUserPassword(u.id)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00CFFF]/50">Reset password</button>
+                                <button type="button" onClick={() => handleChangeUserXp(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00F5A0]/50">Set XP</button>
+                                <button type="button" onClick={() => handleUserAction(u.id, u.isBlocked ? 'unblock' : 'block')} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-amber-500/40 text-amber-200">{u.isBlocked ? 'Unblock' : 'Block'}</button>
+                                <button type="button" onClick={() => handleUserAction(u.id, 'role', { role: u.role === 'admin' ? 'student' : 'admin' })} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700">{u.role === 'admin' ? 'Demote to student' : 'Promote to admin'}</button>
+                                <button type="button" onClick={() => handleResetUserProgress(u)} className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700">Reset progress</button>
+                                <button type="button" onClick={() => handleDeleteUser(u)} className="px-2.5 py-1 rounded-lg border border-red-500/40 text-red-300">Delete account</button>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-[#00F5A0] font-mono">{protectedAccount ? 'OWNER PROTECTED' : 'SUPER ADMIN ONLY'}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
