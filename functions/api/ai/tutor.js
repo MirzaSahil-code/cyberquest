@@ -217,6 +217,7 @@ export async function onRequestPost({ request, env }) {
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": env.GEMINI_API_KEY,
+          "Api-Revision": "2026-05-20",
         },
         body: JSON.stringify({
           model,
@@ -240,7 +241,14 @@ export async function onRequestPost({ request, env }) {
       if (upstream.status === 429) {
         return json({ error: "Gemini rate limit reached. Please wait a moment and try again." }, 429);
       }
-      return json({ error: "Gemini could not complete the request. Please try again shortly." }, 502);
+      if (upstream.status === 503 || upstream.status === 504) {
+        return json({ error: "Gemini is temporarily overloaded or unavailable. Wait a minute and try again." }, 503);
+      }
+      const providerCode = clean(result?.error?.status || result?.error?.code || "unknown", 80);
+      console.error("Gemini API diagnostic:", { httpStatus: upstream.status, providerCode });
+      return json({
+        error: `Gemini request failed (HTTP ${upstream.status}, ${providerCode}). Please share this error code with support.`,
+      }, 502);
     }
 
     const reply = typeof result.output_text === "string" ? result.output_text.trim() : "";
