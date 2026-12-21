@@ -547,11 +547,11 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   async function handleChangeUserXp(account: { id: string; xp: number }) {
     const value = window.prompt('Set this user\'s XP:', String(account.xp));
     if (value === null) return;
-    if (!/^\\d+$/.test(value.trim())) {
+    if (!/^\d+$/.test(value.trim()) || Number(value.trim()) > 10000000) {
       setMsg('XP must be a whole number from 0 to 10,000,000.');
       return;
     }
-    await handleUserAction(account.id, 'xp', { xp: Number(value) });
+    await handleUserAction(account.id, 'xp', { xp: Number(value.trim()) });
   }
 
   async function handleDeleteUser(account: { id: string; name: string }) {
