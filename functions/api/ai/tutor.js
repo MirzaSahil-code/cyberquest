@@ -208,32 +208,53 @@ export async function onRequestPost({ request, env }) {
     }).join("\n");
     const input = transcript ? `${transcript}\nStudent: ${prompt}` : prompt;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const modelCandidates = model === "gemini-3.5-flash-lite"
+      ? ["gemini-3.5-flash-lite"]
+      : [model, "gemini-3.5-flash-lite"];
     let upstream;
-    try {
-      upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": env.GEMINI_API_KEY,
-          "Api-Revision": "2026-05-20",
-        },
-        body: JSON.stringify({
-          model,
-          input,
-          system_instruction: systemInstruction,
-          generation_config: { thinking_level: thinkingLevel },
-          store: false,
-        }),
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
+    let result = {};
+    let usedModel = model;
 
-    const result = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
+    for (let attempt = 0; attempt < modelCandidates.length; attempt++) {
+      usedModel = modelCandidates[attempt];
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      try {
+        upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": env.GEMINI_API_KEY,
+            "Api-Revision": "2026-05-20",
+          },
+          body: JSON.stringify({
+            model: usedModel,
+            input,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: thinkingLevel },
+            store: false,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      result = await upstream.json().catch(() => ({}));
+      if (upstream.ok) break;
+
+      const canFallback = (upstream.status === 503 || upstream.status === 504) &&
+        attempt < modelCandidates.length - 1;
+      if (canFallback) {
+        console.warn("Gemini primary model unavailable; trying fallback model.", {
+          primaryModel: model,
+          fallbackModel: modelCandidates[attempt + 1],
+          httpStatus: upstream.status,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+
       console.error("Gemini API request failed:", upstream.status, result?.error?.status || "unknown");
       if (upstream.status === 401 || upstream.status === 403) {
         return json({ error: "Gemini rejected the API key. Check the GEMINI_API_KEY secret in Cloudflare." }, 502);
@@ -242,13 +263,17 @@ export async function onRequestPost({ request, env }) {
         return json({ error: "Gemini rate limit reached. Please wait a moment and try again." }, 429);
       }
       if (upstream.status === 503 || upstream.status === 504) {
-        return json({ error: "Gemini is temporarily overloaded or unavailable. Wait a minute and try again." }, 503);
+        return json({ error: "Gemini is temporarily overloaded or unavailable on both the primary and fallback models. Please try again in a minute." }, 503);
       }
       const providerCode = clean(result?.error?.status || result?.error?.code || "unknown", 80);
       console.error("Gemini API diagnostic:", { httpStatus: upstream.status, providerCode });
       return json({
         error: `Gemini request failed (HTTP ${upstream.status}, ${providerCode}). Please share this error code with support.`,
       }, 502);
+    }
+
+    if (!upstream?.ok) {
+      return json({ error: "Gemini could not complete the request. Please try again shortly." }, 502);
     }
 
     const reply = typeof result.output_text === "string" ? result.output_text.trim() : "";
@@ -258,7 +283,7 @@ export async function onRequestPost({ request, env }) {
 
     return json({
       reply,
-      model,
+      model: usedModel,
       hintFirstApplied: hintFirst && !revealFull,
       performanceSummary,
     });
