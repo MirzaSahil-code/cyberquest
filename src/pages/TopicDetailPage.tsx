@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
-  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -19,7 +18,6 @@ interface TopicDetailPageProps {
   onBack: () => void;
   onUserUpdated: (user: UserProfile) => void;
   onNavigate: (page: AppPage) => void;
-  onAskAiAboutTopic: (topicTitle: string) => void;
 }
 
 export function TopicDetailPage({
@@ -28,7 +26,6 @@ export function TopicDetailPage({
   onBack,
   onUserUpdated,
   onNavigate,
-  onAskAiAboutTopic,
 }: TopicDetailPageProps) {
   const [revealedHints, setRevealedHints] = useState<Record<number, boolean>>({});
   const [revealedSolutions, setRevealedSolutions] = useState<Record<number, boolean>>({});
@@ -103,14 +100,6 @@ export function TopicDetailPage({
         </button>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onAskAiAboutTopic(lesson.title)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0D1728] border border-slate-700 text-[#F5F8FF] hover:border-[#00CFFF]/60 transition-colors cursor-pointer"
-          >
-            <Bot className="w-4 h-4 text-[#00CFFF]" />
-            <span>Ask AI Tutor</span>
-          </button>
 
           <button
             type="button"
