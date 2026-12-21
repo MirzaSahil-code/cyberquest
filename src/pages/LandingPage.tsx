@@ -105,7 +105,7 @@ export function LandingPage({ stages, stats, onNavigate, isAuthenticated }: Land
               <p className="text-sm sm:text-base text-[#9AA9BE] leading-relaxed max-w-xl">
                 Train across 10 structured stages—from binary foundations and packet analysis to OWASP Top 10
                 exploitation, digital forensics, interactive CTF arenas, timed certification exams, and
-                hint-first Gemini AI tutoring.
+                structured revision exercises.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -229,19 +229,6 @@ export function LandingPage({ stages, stats, onNavigate, isAuthenticated }: Land
             </p>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('ai-tutor')}
-            className="text-left p-6 rounded-2xl cq-surface cq-card-hover cursor-pointer"
-          >
-            <div className="mb-4">
-              <CyberRobotAvatar size={42} />
-            </div>
-            <h3 className="text-base font-display font-semibold text-[#F5F8FF]">Hint-First AI Tutor</h3>
-            <p className="text-sm text-[#9AA9BE] mt-2 leading-relaxed">
-              Contextual Gemini guidance that diagnoses reasoning and guides CTF solves responsibly.
-            </p>
-          </button>
 
           <button
             type="button"
