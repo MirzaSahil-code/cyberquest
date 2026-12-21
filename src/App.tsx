@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ShellLayout } from './components/ShellLayout';
-import { apiRequest, setAuthToken } from './lib/api';
+import { apiRequest, getAuthToken, setAuthToken } from './lib/api';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPages } from './pages/AuthPages';
 import {
@@ -151,7 +151,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadPlatformData();
+    let cancelled = false;
+
+    async function restoreSession() {
+      const token = getAuthToken();
+
+      if (token) {
+        try {
+          const result = await apiRequest<{ user: UserProfile }>('/api/auth/me');
+          if (!cancelled) setUser(result.user);
+        } catch {
+          // Expired or invalid sessions are cleared and the visitor stays logged out.
+          setAuthToken(null);
+        }
+      }
+
+      if (!cancelled) await loadPlatformData();
+    }
+
+    restoreSession();
+    return () => {
+      cancelled = true;
+    };
   }, [loadPlatformData]);
 
   function navigate(page: AppPage) {
