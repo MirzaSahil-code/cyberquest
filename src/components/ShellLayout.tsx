@@ -80,7 +80,7 @@ export function ShellLayout({
       <div className="min-h-screen bg-[#05080F] text-[#F5F8FF] flex flex-col">
         {/* Public Website Header */}
         <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#05080F]/92 backdrop-blur-md">
-          <div className="max-w-7xl mx-auto px-6 min-h-16 flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-3">
             <button
               type="button"
               onClick={() => onNavigate('landing')}
@@ -137,7 +137,7 @@ export function ShellLayout({
                 <button
                   type="button"
                   onClick={() => onNavigate('admin-login')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                     currentPage === 'admin-login'
                       ? 'border-[#00F5A0]/50 text-[#00F5A0] bg-[#00F5A0]/10'
                       : 'border-slate-700 text-[#9AA9BE] hover:text-[#00F5A0] hover:border-[#00F5A0]/50'
@@ -156,7 +156,37 @@ export function ShellLayout({
                 {user ? 'Open Dashboard' : 'Start Learning'}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-700 text-[#00F5A0] cursor-pointer"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
+          {mobileMenuOpen && (
+            <nav className="md:hidden border-t border-slate-800/80 bg-[#0A1220] px-4 py-3 grid grid-cols-2 gap-2">
+              {[
+                { id: 'roadmap' as AppPage, label: 'Roadmap' },
+                { id: 'library' as AppPage, label: 'Library' },
+                { id: 'puzzles' as AppPage, label: 'Puzzles' },
+                { id: 'labs' as AppPage, label: 'Labs' },
+                { id: (user ? 'dashboard' : 'login') as AppPage, label: user ? 'Console' : 'Sign In' },
+                ...(!user ? [{ id: 'admin-login' as AppPage, label: 'Admin Login' }] : []),
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => { onNavigate(item.id); setMobileMenuOpen(false); }}
+                  className="px-3 py-3 rounded-lg border border-slate-800 bg-[#05080F] text-sm text-[#F5F8FF] text-left hover:border-[#00F5A0]/50 cursor-pointer"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          )}
         </header>
 
         <main className="flex-1">{children}</main>
