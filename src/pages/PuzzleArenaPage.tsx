@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Award,
   BookOpen,
-  Bot,
   Bug,
   Calendar,
   CheckCircle2,
@@ -55,7 +54,6 @@ interface PuzzleArenaPageProps {
   onUserUpdated: (user: UserProfile) => void;
   onNavigate: (page: AppPage) => void;
   onOpenLesson: (lessonId: string) => void;
-  onAskAiForHint: (puzzle: PuzzleChallenge, lastWrongAnswer?: string) => void;
 }
 
 const CANONICAL_CATEGORY_NAMES = [
@@ -150,7 +148,6 @@ export function PuzzleArenaPage({
   onUserUpdated,
   onNavigate,
   onOpenLesson,
-  onAskAiForHint,
 }: PuzzleArenaPageProps) {
   const [viewMode, setViewMode] = useState<'hub' | 'workbench' | 'history'>(
     mode === 'ctf' || selectedPuzzleId ? 'workbench' : 'hub',
@@ -1398,19 +1395,6 @@ export function PuzzleArenaPage({
                             </span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onAskAiForHint(
-                                activePuzzle,
-                                feedback && !feedback.ok ? answerInput : undefined,
-                              )
-                            }
-                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium bg-[#05080F] border border-slate-700 text-[#F5F8FF] hover:border-[#00F5A0]/50 cursor-pointer"
-                          >
-                            <Bot className="w-4 h-4 text-[#00F5A0]" />
-                            <span>Ask AI Tutor</span>
-                          </button>
 
                           {!activeSolution && (
                             <button
