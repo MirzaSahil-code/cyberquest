@@ -1588,13 +1588,15 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
                         <td className="py-2.5 pr-4 font-mono">{u.role}</td>
                         <td className="py-2.5 pr-4 font-mono tabular-nums">{u.xp}</td>
                         <td className="py-2.5 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateUser(u.id, u.role, u.xp + 100)}
-                            className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00F5A0]/50 text-xs cursor-pointer"
-                          >
-                            +100 XP
-                          </button>
+                          {isOwnerAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateUser(u.id, u.role, u.xp + 100)}
+                              className="px-2.5 py-1 rounded-lg bg-[#05080F] border border-slate-700 hover:border-[#00F5A0]/50 text-xs cursor-pointer"
+                            >
+                              +100 XP
+                            </button>
+                          )}
                           {isOwnerAdmin && u.id !== user.id && (
                             <button
                               type="button"
