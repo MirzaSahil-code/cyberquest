@@ -45,6 +45,7 @@ interface AdminOverviewResponse {
     name: string;
     handle: string;
     role: 'student' | 'admin';
+    isBlocked?: boolean;
     xp: number;
     streak: number;
     learningMinutes: number;
@@ -567,7 +568,7 @@ export function AdminDashboardPage({ user, onDataChanged }: AdminDashboardPagePr
   }
 
   async function handleResetUserProgress(account: { id: string; name: string }) {
-    if (!window.confirm(`Reset all XP, lessons, puzzle solves, exams, labs, notes? Notes will be preserved; only learning progress and results are cleared for ${account.name}.`)) return;
+    if (!window.confirm(`Reset all XP, lesson completions, puzzle solves, lab completions and exam results for ${account.name}.`)) return;
     await handleUserAction(account.id, 'progress-reset');
   }
 
